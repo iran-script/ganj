@@ -54,9 +54,7 @@ void main() {
         syncService: IdleSync(),
         api: _testApi())));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('ورود به مأموریت'));
-    await tester.tap(find.text('ورود به مأموریت'));
-    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'wrong');
     await tester.ensureVisible(find.text('ارسال'));
     await tester.tap(find.text('ارسال'));
@@ -67,6 +65,22 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('players can open any available mission', (tester) async {
+    final repository = PilotRuntime()..parallel = true;
+    await tester.pumpWidget(host(GameplayPage(
+        sessionId: 'session',
+        repository: repository,
+        syncService: IdleSync(),
+        api: _testApi())));
+    await tester.pumpAndSettle();
+    final second = find.widgetWithText(ChoiceChip, 'نشانهٔ میدان');
+    await tester.ensureVisible(second);
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(find.text('نشان کنار فواره را بخوانید.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('completion requires terminal server runtime', (tester) async {
     final repository = PilotRuntime()..completed = true;
     await tester.pumpWidget(host(GameplayPage(
@@ -76,7 +90,7 @@ void main() {
         api: _testApi())));
     await tester.pumpAndSettle();
     expect(find.text('مأموریت کامل شد'), findsOneWidget);
-    expect(find.text('ورود به مأموریت'), findsNothing);
+    expect(find.byType(NodeRenderer), findsNothing);
     expect(repository.submissions, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -129,6 +143,7 @@ class _TestStore extends SecureStore {
 
 class PilotRuntime extends RuntimeRepository {
   bool completed = false;
+  bool parallel = false;
   int submissions = 0;
   @override
   Future<Map<String, dynamic>> projection(String sessionId) async => {
@@ -136,7 +151,7 @@ class PilotRuntime extends RuntimeRepository {
         'team_id': 'team',
         'status': completed ? 'COMPLETED' : 'ACTIVE',
         'effective_elapsed_seconds': 462,
-        'active_node_ids': completed ? [] : ['node'],
+        'active_node_ids': completed ? [] : ['node', if (parallel) 'second'],
         'nodes': [
           {
             'id': 'node',
@@ -144,7 +159,15 @@ class PilotRuntime extends RuntimeRepository {
             'status': 'ACTIVE',
             'title': 'رمز در سایه',
             'config': {'prompt': 'پاسخ را وارد کنید.'}
-          }
+          },
+          if (parallel)
+            {
+              'id': 'second',
+              'node_type': 'QR',
+              'status': 'AVAILABLE',
+              'title': 'نشانهٔ میدان',
+              'config': {'guidance_text': 'نشان کنار فواره را بخوانید.'},
+            },
         ],
       };
   @override

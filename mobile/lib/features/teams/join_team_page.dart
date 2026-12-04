@@ -54,7 +54,7 @@ class _JoinTeamPageState extends State<JoinTeamPage> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: ListView(padding: const EdgeInsets.all(NexoSpace.x4), children: [
-                const NexoCityHeader(eyebrow: 'هم‌تیمی‌ها منتظرند', title: 'با کد دعوت وارد شوید', body: 'کد را از Captain تیم دریافت کنید.'),
+                const NexoCityHeader(eyebrow: 'هم‌تیمی‌ها منتظرند', title: 'با کد دعوت وارد شوید', body: 'کد را از سرپرست تیم دریافت کنید.'),
                 Form(key: formKey, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   TextFormField(
                     controller: inviteCode,

@@ -10,6 +10,7 @@ use App\Models\Team;
 use App\Models\TeamInvite;
 use App\Models\TeamMember;
 use App\Models\User;
+use App\Services\Games\GameRoomService;
 use App\Services\Idempotency\IdempotencyStore;
 use App\Services\Organizations\OrganizationContext;
 use App\Services\Organizations\OrganizationScope;
@@ -98,7 +99,7 @@ class TeamService
             }
             $result = match ($action) {
                 'create' => $this->create($actor, $input)->publicProfile(),
-                'join' => $this->join($actor, $input['invite_code'])->publicProfile(),
+                'join' => $this->join($actor, $input['invite_code'], $input['room_id'] ?? null)->publicProfile(),
                 default => $this->mutate($actor, $team ?? throw $this->organizations->notFound(), $action, $input, $targetId),
             };
             if ($key !== null) {
@@ -137,7 +138,7 @@ class TeamService
         return $team;
     }
 
-    private function join(User $actor, string $code): Team
+    private function join(User $actor, string $code, ?string $roomId): Team
     {
         $invite = TeamInvite::query()->where('code_hash', hash('sha256', $code))->first();
         if (! $invite) {
@@ -153,6 +154,14 @@ class TeamService
         }
         $team = Team::query()->whereKey($team->id)->lockForUpdate()->firstOrFail();
         $invite = $team->invites()->whereKey($invite->id)->lockForUpdate()->firstOrFail();
+        if ($roomId !== null) {
+            $room = app(GameRoomService::class)->show($actor, $roomId);
+            if (! collect($room['teams'])->contains('id', $team->public_id)
+                || ! in_array($room['status'], ['OPEN', 'FULL'], true)
+                || ! in_array($room['session_status'], [null, 'REGISTRATION'], true)) {
+                throw new ApiException('ROOM_INVITE_NOT_APPLICABLE', 'This invitation cannot be used in this room.', [], 409);
+            }
+        }
         $this->ensureActive($team);
         if ($invite->revoked_at !== null) {
             throw new ApiException('INVITE_REVOKED', 'This invitation has been revoked.', [], 409);

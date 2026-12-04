@@ -131,7 +131,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     Text('حساب بازیکن بسازید',
                         style: Theme.of(context).textTheme.headlineSmall),
                     const SizedBox(height: NexoSpace.x2),
-                    const Text('برای ثبت‌نام ایمیل یا شماره همراه کافی است.',
+                    const Text('یکی از دو مورد زیر را برای ورود به حساب وارد کنید: ایمیل یا شمارهٔ همراه.',
                         style: TextStyle(color: NexoTheme.muted)),
                     const SizedBox(height: NexoSpace.x6),
                     TextFormField(
@@ -157,7 +157,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(
-                          labelText: 'ایمیل (اختیاری)',
+                          labelText: 'ایمیل',
                           prefixIcon: Icon(Icons.alternate_email)),
                       validator: (value) =>
                           validateIdentifier(value) ?? validateEmail(value),
@@ -170,10 +170,9 @@ class _RegisterPageState extends State<RegisterPage> {
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.telephoneNumber],
                       decoration: const InputDecoration(
-                          labelText: 'شماره همراه (اختیاری)',
+                          labelText: 'شمارهٔ همراه',
                           prefixIcon: Icon(Icons.phone_outlined)),
-                      validator: (value) =>
-                          validateIdentifier(value) ?? validateMobile(value),
+                      validator: validateMobile,
                     ),
                     const SizedBox(height: NexoSpace.x3),
                     TextFormField(

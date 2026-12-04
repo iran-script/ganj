@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../app/nexo_components.dart';
 import '../../app/nexo_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/errors/api_error.dart';
@@ -41,7 +42,7 @@ class _GameplayPageState extends State<GameplayPage>
   late final OfflineSyncService sync;
   Map<String, dynamic>? runtime;
   String? error;
-  bool brief = true;
+  String? selectedNodeId;
   bool sending = false;
   bool refreshing = false;
   bool reconnecting = false;
@@ -53,7 +54,7 @@ class _GameplayPageState extends State<GameplayPage>
   @override
   void initState() {
     super.initState();
-    repository = widget.repository ?? RuntimeRepository();
+    repository = widget.repository ?? RuntimeRepository(widget.api);
     sync = widget.syncService ?? OfflineSyncService();
     WidgetsBinding.instance.addObserver(this);
     refresh();
@@ -164,6 +165,13 @@ class _GameplayPageState extends State<GameplayPage>
       if (result['accepted'] == false) {
         throw const ApiError(code: 'ANSWER_REJECTED', message: '');
       }
+      if (mounted &&
+          node['node_type'] == 'Multiple Choice' &&
+          result['accepted'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('پاسخ شما تأیید شد.')),
+        );
+      }
     } catch (failure) {
       final safe = failure is ApiError
           ? failure
@@ -185,191 +193,149 @@ class _GameplayPageState extends State<GameplayPage>
         (data?['nodes'] as List?)?.whereType<Map<String, dynamic>>().toList() ??
             [];
     final active = (data?['active_node_ids'] as List?) ?? [];
-    final node = nodes.where((node) => active.contains(node['id'])).firstOrNull;
+    final availableNodes =
+        nodes.where((node) => active.contains(node['id'])).toList();
+    final node = availableNodes
+            .where((node) => node['id'] == selectedNodeId)
+            .firstOrNull ??
+        availableNodes.firstOrNull;
     final complete = data?['status'] == 'COMPLETED';
     final sessionStatus = data?['session_status'] as String?;
     final paused = sessionStatus == 'PAUSED' || data?['status'] == 'PAUSED';
     final sessionFinished = sessionStatus == 'FINISHED';
     final sessionCancelled = sessionStatus == 'CANCELLED';
+    final title = complete
+        ? 'مأموریت کامل شد'
+        : sessionFinished
+            ? 'بازی پایان یافت'
+            : sessionCancelled
+                ? 'بازی لغو شد'
+                : node?['title'] as String? ?? 'در انتظار مأموریت';
     return Scaffold(
-      appBar: AppBar(title: const Text('NEXO'), actions: [
-        IconButton(
-            tooltip: 'تازه‌سازی وضعیت سرور',
+      appBar: AppBar(
+        title: Text(widget.gameName, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'تازه‌سازی وضعیت بازی',
             onPressed: reconnect,
-            icon: const Icon(Icons.refresh)),
-      ]),
-      body: SafeArea(
-          child: Center(
-              child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: data == null
-                      ? Center(
-                          child: error == null
-                              ? const CircularProgressIndicator()
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                      Padding(
-                                          padding: const EdgeInsets.all(24),
-                                          child: NexoNotice(error!)),
-                                      FilledButton(
-                                          onPressed: refresh,
-                                          child: const Text('تلاش دوباره')),
-                                    ]))
-                      : AnimatedBuilder(
-                          animation: sync.status,
-                          builder: (context, _) => RefreshIndicator(
-                              onRefresh: reconnect,
-                              child: ListView(
-                                  padding: const EdgeInsets.all(24),
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  children: [
-                                    if (sync.status.userMessage != null)
-                                      NexoNotice(sync.status.userMessage!),
-                                    if (error != null)
-                                      NexoNotice(error!,
-                                          icon: Icons.error_outline,
-                                          color: NexoTheme.danger),
-                                    Text(widget.gameName,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .headlineSmall
-                                            ?.copyWith(
-                                                fontWeight: FontWeight.w800)),
-                                    const SizedBox(height: 8),
-                                    Text(widget.teamName ?? 'همراه تیم شما',
-                                        style: const TextStyle(
-                                            color: NexoTheme.muted)),
-                                    const SizedBox(height: 24),
-                                    ServerTimer(runtime: data),
-                                    if (paused)
-                                      const NexoNotice(
-                                          'نشست بازی موقتاً متوقف شده است. پس از ادامه از سوی مدیر بازی، وضعیت خودکار به‌روز می‌شود.'),
-                                    if (sessionFinished)
-                                      const NexoNotice(
-                                          'نشست بازی به پایان رسیده است. نتیجه نهایی از سرور دریافت می‌شود.',
-                                          icon: Icons.flag_outlined,
-                                          color: NexoTheme.success),
-                                    if (sessionCancelled)
-                                      const NexoNotice(
-                                          'این نشست بازی لغو شده است.',
-                                          icon: Icons.info_outline),
-                                    if (complete) ...[
-                                      const Icon(Icons.check_circle_outline,
-                                          size: 64, color: NexoTheme.success),
-                                      const SizedBox(height: 16),
-                                      Text('مأموریت کامل شد',
-                                          textAlign: TextAlign.center,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineMedium),
-                                      const SizedBox(height: 8),
-                                      const Text(
-                                          'تیم شما به پایان مسیر رسید. نتیجه از سرور دریافت می‌شود.',
-                                          textAlign: TextAlign.center),
-                                      const SizedBox(height: 24),
-                                    ] else if (sessionFinished ||
-                                        sessionCancelled) ...[
-                                      const SizedBox(height: 16),
-                                      Text(
-                                          sessionFinished
-                                              ? 'بازی پایان یافت'
-                                              : 'بازی لغو شد',
-                                          textAlign: TextAlign.center,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineSmall),
-                                    ] else if (node != null) ...[
-                                      for (final message
-                                          in data['private_messages']
-                                                  as List? ??
-                                              [])
-                                        Card(
-                                            child: Padding(
-                                                padding:
-                                                    const EdgeInsets.all(16),
-                                                child: Text(
-                                                    (message as Map)['text']
-                                                            as String? ??
-                                                        ''))),
-                                      Text(brief ? 'شرح مأموریت' : 'هدف فعلی',
-                                          style: const TextStyle(
-                                              color: NexoTheme.amber)),
-                                      const SizedBox(height: 12),
-                                      Text(
-                                          node['title'] as String? ??
-                                              'مرحله جاری',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineMedium
-                                              ?.copyWith(
-                                                  fontWeight: FontWeight.w800)),
-                                      const SizedBox(height: 24),
-                                      if (brief) ...[
-                                        Card(
-                                            child: Padding(
-                                                padding:
-                                                    const EdgeInsets.all(24),
-                                                child: Text(
-                                                    (node['config'] as Map?)?[
-                                                                'prompt']
-                                                            as String? ??
-                                                        (node['config']
-                                                                    as Map?)?[
-                                                                'text']
-                                                            as String? ??
-                                                        'با تیم خود همراه بمانید و دستور مرحله جاری را دنبال کنید.',
-                                                    style: const TextStyle(
-                                                        fontSize: 18,
-                                                        height: 1.8)))),
-                                        FilledButton.icon(
-                                            onPressed: paused
-                                                ? null
-                                                : () => setState(
-                                                    () => brief = false),
-                                            icon: const Icon(Icons.play_arrow),
-                                            label:
-                                                const Text('ورود به مأموریت')),
-                                        const SizedBox(height: 24),
-                                      ] else ...[
-                                        AbsorbPointer(
-                                            absorbing: sending ||
-                                                paused ||
-                                                sessionStatus == 'FINISHED' ||
-                                                sessionStatus == 'CANCELLED',
-                                            child: NodeRenderer(
-                                                key: ValueKey(node['id']),
-                                                node: node,
-                                                sessionId: widget.sessionId,
-                                                onEvidenceChanged: refresh,
-                                                onSubmit: (evidence) =>
-                                                    submit(evidence, node))),
-                                        if (sending)
-                                          const Padding(
-                                              padding: EdgeInsets.all(16),
-                                              child: Center(
-                                                  child:
-                                                      CircularProgressIndicator())),
-                                        HintsPanel(
-                                            key:
-                                                ValueKey('hints-${node['id']}'),
-                                            nodeId: node['id'] as String,
-                                            enabled: !paused,
-                                            api: widget.api),
-                                      ],
-                                    ] else
-                                      const NexoNotice(
-                                          'در انتظار وضعیت بعدی تیم از سرور'),
-                                    ScorePanel(
-                                        sessionId: widget.sessionId,
-                                        teamId:
-                                            data['team_id'] as String? ?? '',
-                                        api: widget.api,
-                                        refreshRevision: scoreRefreshRevision),
-                                  ])))))),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: NexoPageBody(
+        child: data == null
+            ? error == null
+                ? const NexoLoading(message: 'در حال دریافت مأموریت…')
+                : NexoErrorView(message: error!, onRetry: refresh)
+            : AnimatedBuilder(
+                animation: sync.status,
+                builder: (context, _) => RefreshIndicator(
+                  onRefresh: reconnect,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      if (sync.status.userMessage case final message?)
+                        NexoNotice(message),
+                      if (error case final message?)
+                        NexoNotice(message,
+                            icon: Icons.error_outline, color: NexoTheme.danger),
+                      if (paused)
+                        const NexoNotice(
+                            'مدیر بازی موقتاً بازی را متوقف کرده است.',
+                            icon: Icons.pause_circle_outline),
+                      if (availableNodes.length > 1 &&
+                          !complete && !sessionFinished && !sessionCancelled)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              for (final available in availableNodes)
+                                ChoiceChip(
+                                  label: Text(available['title'] as String? ??
+                                      'مأموریت'),
+                                  selected: available['id'] == node?['id'],
+                                  onSelected: sending
+                                      ? null
+                                      : (_) => setState(() {
+                                            selectedNodeId =
+                                                available['id'] as String;
+                                          }),
+                                ),
+                            ],
+                          ),
+                        ),
+                      NexoCityHeader(
+                        eyebrow: widget.teamName ?? 'مأموریت تیم',
+                        title: title,
+                        body: complete
+                            ? 'تیم شما به پایان مسیر رسید.'
+                            : sessionFinished || sessionCancelled
+                                ? null
+                                : node == null
+                                    ? 'این صفحه با باز شدن مأموریت به‌روز می‌شود.'
+                                    : _missionGuidance(node),
+                      ),
+                      if (!complete && !sessionFinished && !sessionCancelled &&
+                          node != null) ...[
+                        for (final message in (data['private_messages']
+                                as List? ?? const []).whereType<Map>())
+                          if (message['text'] case final String text)
+                            NexoNotice(text, icon: Icons.mail_outline),
+                        AbsorbPointer(
+                          absorbing: sending || paused,
+                          child: NodeRenderer(
+                            key: ValueKey(node['id']),
+                            node: node,
+                            sessionId: widget.sessionId,
+                            onEvidenceChanged: refresh,
+                            onSubmit: (evidence) => submit(evidence, node),
+                          ),
+                        ),
+                        if (sending)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: LinearProgressIndicator(),
+                          ),
+                        HintsPanel(
+                          key: ValueKey('hints-${node['id']}'),
+                          nodeId: node['id'] as String,
+                          enabled: !paused,
+                          api: widget.api,
+                        ),
+                      ],
+                      ServerTimer(runtime: data),
+                      ScorePanel(
+                        sessionId: widget.sessionId,
+                        teamId: data['team_id'] as String? ?? '',
+                        api: widget.api,
+                        refreshRevision: scoreRefreshRevision,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
     );
   }
+}
+
+String? _missionGuidance(Map<String, dynamic> node) {
+  final config = node['config'] as Map? ?? const {};
+  final guidance = config['guidance_text'];
+  if (guidance is String && guidance.trim().isNotEmpty) return guidance;
+  if (!['QR', 'GPS / Location', 'Checkpoint'].contains(node['node_type'])) {
+    return null;
+  }
+  for (final key in ['instruction', 'prompt', 'description']) {
+    final value = config[key];
+    if (value is String && value.trim().isNotEmpty) return value;
+  }
+  return node['node_type'] == 'QR'
+      ? 'کد مربوط به این مأموریت را پیدا کنید و با دوربین اسکن کنید.'
+      : 'وقتی به مقصد رسیدید، موقعیت گوشی را بررسی کنید.';
 }
 
 String _gameStatusFailure(Object failure) {

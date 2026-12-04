@@ -88,7 +88,7 @@ class GameRoomService
 
     private function attachTeam(GameRoom $room, Team $team, User $actor): void
     {
-        if ($room->status !== 'OPEN' || in_array($this->sessionStatus($room), ['READY', 'RUNNING', 'PAUSED', 'FINISHED', 'CANCELLED'], true)) {
+        if ($room->status !== 'OPEN' || in_array($this->session($room)?->status, ['READY', 'RUNNING', 'PAUSED', 'FINISHED', 'CANCELLED'], true)) {
             throw new ApiException('ACTION_NOT_ALLOWED', 'This room is not accepting teams.', [], 409);
         }
         if ($room->teams()->where('team_id', $team->id)->exists()) {
@@ -179,7 +179,7 @@ class GameRoomService
                 'actor_is_member' => $team->activeMembers->contains('user_id', $actor->id),
                 'can_add_to_room' => $team->captain_user_id === $actor->id && $team->status === 'ACTIVE'];
         })->values();
-        $sessionStatus = $this->sessionStatus($room);
+        $session = $this->session($room);
         $status = $room->status;
         if ($status === 'OPEN' && $memberships->count() >= $room->team_capacity) {
             $status = 'FULL';
@@ -187,12 +187,13 @@ class GameRoomService
 
         return ['id' => $room->public_id, 'game_id' => $room->game->public_id, 'game_name' => $room->game->name,
             'city' => $room->game->city, 'name' => $room->name, 'status' => $status,
-            'session_status' => $sessionStatus,
+            'session_status' => $session?->status,
+            'session_id' => $memberships->contains('actor_is_member', true) ? $session?->public_id : null,
             'capacity' => $room->team_capacity, 'team_count' => $memberships->count(), 'teams' => $memberships->all(),
             'created_at' => $room->created_at?->toISOString()];
     }
 
-    private function sessionStatus(GameRoom $room): ?string
+    private function session(GameRoom $room): ?GameSession
     {
         $teamIds = $room->teams->pluck('team_id')->values();
         if ($teamIds->isEmpty()) {
@@ -204,7 +205,7 @@ class GameRoomService
             ->orderByDesc('created_at')->get();
         foreach ($sessions as $session) {
             if ($session->teams()->whereIn('team_id', $teamIds)->count() === $teamIds->count()) {
-                return $session->status;
+                return $session;
             }
         }
 

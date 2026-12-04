@@ -266,6 +266,22 @@ class _TeamPageState extends State<TeamPage> {
                         _TeamIdentityCard(team: team),
                         const SizedBox(height: 12),
                         _TeamReadiness(team: team),
+                        const SizedBox(height: 12),
+                        if (team.captainUserId ==
+                                (widget.auth.user?['id'] as String? ?? '') &&
+                            team.status == 'ACTIVE')
+                          _CaptainActions(
+                            busy: busy,
+                            onInvite: () => makeInvite(team),
+                            onTransfer: () => transferCaptaincy(team),
+                          ),
+                        if (team.eligibleForGame)
+                          FilledButton.icon(
+                            onPressed: () => Navigator.of(context)
+                                .pushNamed(NexoRoutes.games),
+                            icon: const Icon(Icons.explore_outlined),
+                            label: const Text('انتخاب بازی'),
+                          ),
                         const SizedBox(height: 20),
                         Text('اعضای تیم',
                             style: Theme.of(context).textTheme.titleLarge),
@@ -294,15 +310,7 @@ class _TeamPageState extends State<TeamPage> {
                             },
                           ),
                         const SizedBox(height: 8),
-                        if (team.captainUserId ==
-                                (widget.auth.user?['id'] as String? ?? '') &&
-                            team.status == 'ACTIVE')
-                          _CaptainActions(
-                            busy: busy,
-                            onInvite: () => makeInvite(team),
-                            onTransfer: () => transferCaptaincy(team),
-                          )
-                        else if (team.captainUserId !=
+                        if (team.captainUserId !=
                                 (widget.auth.user?['id'] as String? ?? '') &&
                             team.status == 'ACTIVE')
                           OutlinedButton.icon(
@@ -509,7 +517,9 @@ class _TeamReadiness extends StatelessWidget {
                 Text(
                   ready
                       ? 'تعداد اعضای تیم برای بازی مناسب است.'
-                      : 'برای ثبت‌نام، تیم باید ۴ تا ۸ عضو فعال داشته باشد.',
+                      : team.members.length < 4
+                          ? 'برای ثبت‌نام، ${_faNumber(4 - team.members.length)} عضو دیگر لازم است.'
+                          : 'برای ثبت‌نام، تیم باید ۴ تا ۸ عضو فعال داشته باشد.',
                   style: const TextStyle(color: NexoTheme.muted),
                 ),
               ],

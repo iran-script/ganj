@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/nexo_components.dart';
+import '../../app/nexo_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../rooms/room_pages.dart';
@@ -59,53 +60,99 @@ class _GamesPageState extends State<GamesPage> {
               final availableGames = snapshot.data ?? const [];
               return RefreshIndicator(
                 onRefresh: _refresh,
-                child: availableGames.isEmpty
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(24),
-                        children: const [
-                          SizedBox(height: 100),
-                          NexoEmptyView(
-                            title: 'بازی‌ای در دسترس نیست',
-                            message: 'بازی‌های منتشرشده در این بخش نمایش داده می‌شوند.',
-                            icon: Icons.explore_outlined,
-                          ),
-                        ],
-                      )
-                    : ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(16),
-                        itemCount: availableGames.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          final game = availableGames[index];
-                          final city = (game['city'] as String? ?? '').trim();
-                          return Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                child: Icon(Icons.explore_outlined),
-                              ),
-                              title: Text(
-                                game['name'] as String? ?? 'بازی',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: city.isEmpty ? null : Text(city),
-                              trailing: const Icon(Icons.chevron_left),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      RoomListPage(auth: widget.auth, game: game),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+                child: NexoPageBody(
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    children: [
+                      const NexoCityHeader(
+                        eyebrow: 'گنج',
+                        title: 'کدام بازی را شروع کنیم؟',
+                        body: 'یک بازی انتخاب کنید و اتاق تیم‌تان را باز کنید.',
                       ),
+                      if (availableGames.isEmpty)
+                        const NexoEmptyView(
+                          title: 'فعلاً بازی‌ای در دسترس نیست',
+                          message: 'برای بررسی دوباره، صفحه را پایین بکشید.',
+                          icon: Icons.explore_outlined,
+                        ),
+                      for (final game in availableGames)
+                        _GameCard(
+                          game: game,
+                          onOpen: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  RoomListPage(auth: widget.auth, game: game),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               );
             },
           ),
         ),
         bottomNavigationBar: const NexoBottomNavigation(selectedIndex: 1),
       );
+}
+
+
+class _GameCard extends StatelessWidget {
+  const _GameCard({required this.game, required this.onOpen});
+
+  final Map<String, dynamic> game;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final city = (game['city'] as String? ?? '').trim();
+    final description = (game['description'] as String? ?? '').trim();
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: NexoTheme.surfaceRaised,
+                    foregroundColor: NexoTheme.amber,
+                    child: Icon(Icons.explore_outlined),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      game['name'] as String? ?? 'بازی',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ],
+              ),
+              if (city.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(city, style: const TextStyle(color: NexoTheme.muted)),
+              ],
+              if (description.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text('دیدن اتاق‌ها',
+                  style: TextStyle(
+                      color: NexoTheme.amber, fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/nexo_theme.dart';
 import '../../core/errors/api_error.dart';
 import '../location/location_page.dart';
 import '../qr/qr_scanner_page.dart';
@@ -74,12 +75,35 @@ class NodeRenderer extends StatelessWidget {
       return Card(
           child: ListTile(
               leading: const Icon(Icons.location_on),
-              title: const Text('بررسی موقعیت'),
+              title: const Text('موقعیتم را بررسی کن'),
+              subtitle: (config['checkpoint'] as Map?)?['name'] is String
+                  ? Text('مقصد: ${(config['checkpoint'] as Map)['name']}')
+                  : null,
               onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
                       builder: (_) => LocationPage(
                           sessionId: sessionId, onLocation: onSubmit)))));
+    }
+    if (type == 'MULTIPLE CHOICE') {
+      final options = config['options'];
+      final choices = options is Map
+          ? Map<String, String>.fromEntries(options.entries
+              .where((entry) => entry.key is String && entry.value is String)
+              .map((entry) =>
+                  MapEntry(entry.key as String, entry.value as String)))
+          : <String, String>{};
+      if (choices.isEmpty) {
+        return const _UnavailableCard(
+            title: 'گزینه‌های این سؤال در دسترس نیستند. صفحه را تازه کنید.');
+      }
+      return _ChoiceCard(
+        key: ValueKey(node['id']),
+        options: choices,
+        multiSelect: config['multi_select'] == true,
+        prompt: config['prompt'] as String? ?? '',
+        onSubmit: (value) => submitSafely(context, value),
+      );
     }
     if (type.contains('PUZZLE') ||
         type.contains('TEXT ANSWER') ||
@@ -139,6 +163,114 @@ class NodeRenderer extends StatelessWidget {
     return const _UnavailableCard(
         title: 'محتوای این مرحله در نسخه فعلی پشتیبانی نمی‌شود.');
   }
+}
+
+class _ChoiceCard extends StatefulWidget {
+  const _ChoiceCard({
+    required this.options,
+    required this.multiSelect,
+    required this.prompt,
+    required this.onSubmit,
+    super.key,
+  });
+
+  final Map<String, String> options;
+  final bool multiSelect;
+  final String prompt;
+  final Future<void> Function(Map<String, dynamic>) onSubmit;
+
+  @override
+  State<_ChoiceCard> createState() => _ChoiceCardState();
+}
+
+class _ChoiceCardState extends State<_ChoiceCard> {
+  final selected = <String>{};
+  bool sending = false;
+
+  @override
+  void didUpdateWidget(covariant _ChoiceCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.multiSelect != widget.multiSelect) selected.clear();
+    selected.removeWhere((key) => widget.options[key] != oldWidget.options[key]);
+  }
+
+  Future<void> _submit() async {
+    setState(() => sending = true);
+    try {
+      await widget.onSubmit({'selected_option_refs': selected.toList()});
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.prompt.trim().isNotEmpty)
+                Text(widget.prompt,
+                    style: Theme.of(context).textTheme.titleLarge),
+              if (widget.multiSelect) ...[
+                const SizedBox(height: 4),
+                const Text('می‌توانید بیش از یک گزینه انتخاب کنید.',
+                    style: TextStyle(color: NexoTheme.muted)),
+              ],
+              const SizedBox(height: 12),
+              RadioGroup<String>(
+                groupValue: selected.firstOrNull,
+                onChanged: (value) => setState(() {
+                  selected.clear();
+                  if (value != null) selected.add(value);
+                }),
+                child: Column(
+                  children: [
+                    for (final option in widget.options.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: NexoTheme.background,
+                          borderRadius:
+                              BorderRadius.circular(NexoTheme.radiusSmall),
+                          clipBehavior: Clip.antiAlias,
+                          child: widget.multiSelect
+                              ? CheckboxListTile(
+                                  title: Text(option.value),
+                                  value: selected.contains(option.key),
+                                  controlAffinity: ListTileControlAffinity.leading,
+                                  onChanged: sending
+                                      ? null
+                                      : (checked) => setState(() {
+                                            if (checked == true) {
+                                              selected.add(option.key);
+                                            } else {
+                                              selected.remove(option.key);
+                                            }
+                                          }),
+                                )
+                              : RadioListTile<String>(
+                                  value: option.key,
+                                  title: Text(option.value),
+                                  enabled: !sending,
+                                  selected: selected.contains(option.key),
+                                  selectedTileColor: NexoTheme.surfaceRaised,
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              FilledButton(
+                onPressed: sending || selected.isEmpty ? null : _submit,
+                child: Text(sending ? 'در حال ثبت…' : 'ثبت پاسخ'),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 class _AnswerCard extends StatefulWidget {

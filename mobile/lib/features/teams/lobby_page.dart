@@ -18,10 +18,16 @@ class LobbyPage extends StatefulWidget {
       {required this.auth,
       this.lobbyRepository,
       this.teamRepository,
+      this.gameId,
+      this.gameName,
+      this.roomTeamIds,
       super.key});
   final AuthController auth;
   final LobbyRepository? lobbyRepository;
   final TeamRepository? teamRepository;
+  final String? gameId;
+  final String? gameName;
+  final Set<String>? roomTeamIds;
 
   @override
   State<LobbyPage> createState() => _LobbyPageState();
@@ -66,7 +72,7 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
 
   Future<_LobbyData> load() async {
     final values =
-        await Future.wait([lobby.sessions(), teamsRepository.list()]);
+        await Future.wait([lobby.sessions(gameId: widget.gameId), teamsRepository.list()]);
     final sessions = values[0] as List<LobbySession>;
     final teams = values[1] as List<NexoTeam>;
     return _LobbyData(sessions, teams);
@@ -118,12 +124,18 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('لابی بازی'),
+          title: Text(widget.gameName ?? 'لابی بازی'),
           leading: IconButton(
             tooltip: 'بازگشت به خانه',
             icon: const Icon(Icons.arrow_back),
-            onPressed: () => Navigator.of(context)
-                .pushNamedAndRemoveUntil(NexoRoutes.home, (_) => false),
+            onPressed: () {
+              if (widget.gameId != null) {
+                Navigator.of(context).pop();
+              } else {
+                Navigator.of(context)
+                    .pushNamedAndRemoveUntil(NexoRoutes.home, (_) => false);
+              }
+            },
           ),
           actions: [
             IconButton(
@@ -162,7 +174,7 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
                   .firstOrNull;
               final ownRegistration =
                   entering == null ? null : _ownSessionTeam(entering, userId);
-              if (entering != null &&
+              if (widget.roomTeamIds == null && entering != null &&
                   entering.status == 'RUNNING' &&
                   ownRegistration != null &&
                   !gameplayOpened) {
@@ -177,7 +189,7 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
                   padding: const EdgeInsets.all(NexoSpace.x4),
                   children: [
                     const NexoNotice(
-                        'وضعیت نشست و آمادگی از سرور خوانده می‌شود. آغاز رسمی بازی فقط با GameMaster است.'),
+                        'سرپرست تیم ثبت‌نام می‌کند. مدیر بازی زمان شروع را تعیین می‌کند.'),
                     if (currentData.teams.isEmpty)
                       Card(
                         child: Padding(
@@ -226,7 +238,9 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
       LobbySession session, List<NexoTeam> teams, String userId) {
     final registered = _ownSessionTeam(session, userId);
     final myTeams = teams
-        .where((team) => team.members.any((member) => member.userId == userId))
+        .where((team) =>
+            (widget.roomTeamIds?.contains(team.id) ?? true) &&
+            team.members.any((member) => member.userId == userId))
         .toList();
     final captainTeam = myTeams
         .where((team) =>
@@ -246,6 +260,11 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
         ['REGISTRATION', 'READY'].contains(session.status) &&
         ['JOINED', 'READY'].contains(player.status);
     final ready = player?.status == 'READY';
+    final start = session.scheduledStartAt;
+    final labels = MaterialLocalizations.of(context);
+    final title = start == null
+        ? 'نوبت ${session.id.substring(0, session.id.length < 8 ? session.id.length : 8)}'
+        : '${labels.formatFullDate(start)}، ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(start))}';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(NexoSpace.x4),
@@ -256,7 +275,7 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
             const SizedBox(width: NexoSpace.x2),
             Expanded(
                 child: Text(
-                    'نشست ${session.id.substring(0, session.id.length < 8 ? session.id.length : 8)}',
+                    title,
                     style: Theme.of(context).textTheme.titleLarge)),
             Chip(label: Text(sessionStatus(session.status))),
           ]),
@@ -264,6 +283,16 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
             Text('پایان ثبت‌نام: ${session.registrationClosesAt}',
                 style: const TextStyle(color: NexoTheme.muted)),
           const SizedBox(height: NexoSpace.x2),
+          if (session.status == 'REGISTRATION' &&
+              captainTeam != null &&
+              registered == null) ...[
+            const SizedBox(height: NexoSpace.x3),
+            FilledButton.icon(
+              onPressed: busy ? null : () => register(session, captainTeam),
+              icon: const Icon(Icons.how_to_reg),
+              label: Text('ثبت‌نام ${captainTeam.name} در نشست'),
+            ),
+          ],
           for (final team in session.teams)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: NexoSpace.x1),
@@ -277,16 +306,6 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
                           style: const TextStyle(color: NexoTheme.muted)),
                   ]),
             ),
-          if (session.status == 'REGISTRATION' &&
-              captainTeam != null &&
-              registered == null) ...[
-            const SizedBox(height: NexoSpace.x3),
-            FilledButton.icon(
-              onPressed: busy ? null : () => register(session, captainTeam),
-              icon: const Icon(Icons.how_to_reg),
-              label: Text('ثبت‌نام ${captainTeam.name} در نشست'),
-            ),
-          ],
           if (alreadyRegistered && registered == null)
             const NexoNotice(
                 'تیم شما در این نشست ثبت است؛ وضعیت فهرست تیم در نشست نمایش داده می‌شود.'),
@@ -314,7 +333,8 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
 
   SessionTeam? _ownSessionTeam(LobbySession session, String userId) => session
       .teams
-      .where((team) => team.players.any((player) =>
+      .where((team) => (widget.roomTeamIds?.contains(team.teamId) ?? true) &&
+          team.players.any((player) =>
           player.userId == userId &&
           !['REMOVED', 'DISQUALIFIED', 'FINISHED'].contains(player.status)))
       .firstOrNull;

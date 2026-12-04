@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Game;
+use App\Models\GameSession;
+use App\Models\GameSessionTeam;
 use App\Models\Team;
 use App\Models\TeamMember;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\GameSessionFixtures;
 use Tests\TestCase;
@@ -73,6 +76,64 @@ class GameRoomApiTest extends TestCase
         $this->postJson('/api/v1/games/'.$game->public_id.'/rooms', [
             'name' => 'اتاق', 'team_id' => $team->public_id, 'status' => 'RUNNING',
         ], ['Idempotency-Key' => 'room-unknown'])->assertUnprocessable();
+    }
+
+    public function test_room_returns_the_matching_session_id_to_team_members(): void
+    {
+        $game = Game::factory()->create();
+        $team = $this->eligibleTeam();
+        $this->authenticateGame($team->captain);
+
+        $roomId = $this->postJson('/api/v1/games/'.$game->public_id.'/rooms', [
+            'name' => 'اتاق بازی', 'team_id' => $team->public_id,
+        ], ['Idempotency-Key' => 'room-matching-session'])->assertCreated()->json('data.id');
+        $session = GameSession::factory()->create(['game_id' => $game->id, 'status' => 'READY']);
+        GameSessionTeam::factory()->create(['game_session_id' => $session->id, 'team_id' => $team->id]);
+
+        $this->getJson('/api/v1/rooms/'.$roomId)->assertOk()
+            ->assertJsonPath('data.session_status', 'READY')
+            ->assertJsonPath('data.session_id', $session->public_id);
+
+        $this->authenticateGame($this->eligibleTeam()->captain);
+        $this->getJson('/api/v1/rooms/'.$roomId)->assertOk()
+            ->assertJsonPath('data.session_status', 'READY')
+            ->assertJsonPath('data.session_id', null);
+    }
+
+    public function test_room_invite_only_joins_a_team_in_that_room(): void
+    {
+        $game = Game::factory()->create();
+        $roomTeam = $this->eligibleTeam();
+        $outsideTeam = $this->eligibleTeam();
+        $this->authenticateGame($roomTeam->captain);
+        $room = $this->postJson('/api/v1/games/'.$game->public_id.'/rooms', [
+            'name' => 'اتاق میدان', 'team_id' => $roomTeam->public_id,
+        ], ['Idempotency-Key' => 'room-invite-scope'])->assertCreated()->json('data.id');
+        $roomCode = $this->postJson('/api/v1/teams/'.$roomTeam->public_id.'/invites')
+            ->assertCreated()->json('data.invite_code');
+        $this->authenticateGame($outsideTeam->captain);
+        $outsideCode = $this->postJson('/api/v1/teams/'.$outsideTeam->public_id.'/invites')
+            ->assertCreated()->json('data.invite_code');
+
+        $player = User::factory()->create();
+        $this->authenticateGame($player);
+        $this->postJson('/api/v1/teams/join', ['invite_code' => $outsideCode, 'room_id' => $room])
+            ->assertConflict()->assertJsonPath('error.code', 'ROOM_INVITE_NOT_APPLICABLE');
+        $this->assertDatabaseMissing('team_members', ['team_id' => $outsideTeam->id, 'user_id' => $player->id]);
+        $this->postJson('/api/v1/teams/join', ['invite_code' => $roomCode, 'room_id' => $room])
+            ->assertOk()->assertJsonPath('data.id', $roomTeam->public_id);
+    }
+
+    public function test_sessions_can_be_listed_for_one_game(): void
+    {
+        $selected = GameSession::factory()->create(['status' => 'REGISTRATION']);
+        $other = GameSession::factory()->create(['status' => 'REGISTRATION']);
+        $this->authenticateGame(User::factory()->create());
+
+        $this->getJson('/api/v1/games/'.$selected->game->public_id.'/sessions')
+            ->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $selected->public_id)
+            ->assertJsonMissing(['id' => $other->public_id]);
     }
 
     private function eligibleTeam(): Team

@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
 abstract final class NexoTheme {
-  static const background = Color(0xff071521);
-  static const surface = Color(0xff0e2230);
-  static const surfaceRaised = Color(0xff173044);
-  static const border = Color(0xff355064);
-  static const amber = Color(0xffffb000);
-  static const amberSoft = Color(0xffffcf66);
-  static const foreground = Color(0xfff2f4f6);
-  static const muted = Color(0xffb8c4ce);
-  static const success = Color(0xff00cf91);
+  static const background = Color(0xff081319);
+  static const surface = Color(0xff102228);
+  static const surfaceRaised = Color(0xff19343a);
+  static const border = Color(0xff2b4649);
+  static const amber = Color(0xffffc857);
+  static const amberSoft = Color(0xffffe09a);
+  static const foreground = Color(0xfff7f5ed);
+  static const muted = Color(0xffb9cccb);
+  static const success = Color(0xff70e2ae);
   static const danger = Color(0xffff746d);
-  static const information = Color(0xff80c7ff);
+  static const information = Color(0xff9cdbdd);
   static const radiusSmall = 12.0;
   static const radius = 16.0;
   static const radiusLarge = 24.0;
@@ -30,30 +30,37 @@ abstract final class NexoTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'Vazirmatn',
       brightness: Brightness.dark,
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       textTheme: ThemeData.dark()
           .textTheme
-          .apply(bodyColor: foreground, displayColor: foreground)
           .copyWith(
             bodyLarge: const TextStyle(fontSize: 16, height: 1.65),
             bodyMedium: const TextStyle(fontSize: 14, height: 1.6),
             titleLarge: const TextStyle(
                 fontSize: 20, height: 1.45, fontWeight: FontWeight.w700),
             headlineSmall: const TextStyle(
-                fontSize: 26, height: 1.35, fontWeight: FontWeight.w800),
+                fontSize: 26, height: 1.35, fontWeight: FontWeight.w700),
+          )
+          .apply(
+            fontFamily: 'Vazirmatn',
+            bodyColor: foreground,
+            displayColor: foreground,
           ),
       appBarTheme: const AppBarTheme(
           backgroundColor: background,
           foregroundColor: foreground,
+          centerTitle: false,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
-          titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          titleTextStyle: TextStyle(
+              fontFamily: 'Vazirmatn', fontSize: 20, fontWeight: FontWeight.w700)),
       cardTheme: CardThemeData(
           color: surface,
           elevation: 0,
-          margin: const EdgeInsets.only(bottom: 16),
+          margin: const EdgeInsets.only(bottom: 12),
           shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(radius),
               side: const BorderSide(color: border))),
@@ -64,7 +71,10 @@ abstract final class NexoTheme {
               minimumSize: const Size(48, 52),
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               textStyle:
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  const TextStyle(
+                      fontFamily: 'Vazirmatn',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(radius)))),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -79,7 +89,10 @@ abstract final class NexoTheme {
               foregroundColor: amberSoft,
               minimumSize: const Size(48, 48),
               textStyle:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+                  const TextStyle(
+                      fontFamily: 'Vazirmatn',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15))),
       inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: background.withValues(alpha: .75),

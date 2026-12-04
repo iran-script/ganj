@@ -5,6 +5,42 @@ import 'package:nexo_player/features/runtime/media_reveal_card.dart';
 import 'dart:convert';
 
 void main() {
+  for (final multiSelect in [false, true]) {
+    testWidgets('multiple choice submits server option references (multi: $multiSelect)',
+        (tester) async {
+      final submitted = <Map<String, dynamic>>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: NodeRenderer(
+            sessionId: 'session',
+            node: {
+              'id': 'choice-node',
+              'node_type': 'Multiple Choice',
+              'config': {
+                'prompt': 'مسیر درست کدام است؟',
+                'options': {'A': 'مسیر شمال', 'B': 'مسیر جنوب'},
+                'multi_select': multiSelect,
+              },
+            },
+            onSubmit: (value) async => submitted.add(value),
+          ),
+        ),
+      ));
+
+      final submit = find.widgetWithText(FilledButton, 'ثبت پاسخ');
+      expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+      await tester.tap(find.text('مسیر شمال'));
+      await tester.pump();
+      await tester.tap(find.text('مسیر جنوب'));
+      await tester.pump();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(submitted, [
+        {'selected_option_refs': [if (multiSelect) 'A', 'B']},
+      ]);
+    });
+  }
+
   for (final type in ['PhotoSubmission', 'AudioSubmission', 'FileSubmission']) {
     testWidgets(
         '$type displays review status without bypassing server approval',

@@ -17,11 +17,15 @@ class GameSessionController extends Controller
 {
     public function __construct(private GameScope $scope, private SessionService $service) {}
 
-    public function index(GameRequest $request): JsonResponse
+    public function index(GameRequest $request, ?string $game_id = null): JsonResponse
     {
         $input = $request->validated();
         $actor = $request->user();
-        $page = $this->scope->sessions($actor)->orderBy('public_id')->cursorPaginate($input['limit'] ?? 25, ['*'], 'cursor', $input['cursor'] ?? null);
+        $sessions = $this->scope->sessions($actor);
+        if ($game_id !== null) {
+            $sessions->whereHas('game', fn ($game) => $game->where('public_id', $game_id));
+        }
+        $page = $sessions->orderBy('public_id')->cursorPaginate($input['limit'] ?? 25, ['*'], 'cursor', $input['cursor'] ?? null);
 
         return response()->json(['data' => $page->getCollection()->map(fn (GameSession $s): array => $s->publicProfile($actor, $this->scope->operator($actor, $s)))->all(), 'meta' => ['pagination' => ['cursor' => $input['cursor'] ?? null, 'next_cursor' => $page->nextCursor()?->encode(), 'has_more' => $page->hasMorePages()]]])->header('Cache-Control', 'no-store');
     }

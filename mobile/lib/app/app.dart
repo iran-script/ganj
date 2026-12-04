@@ -46,7 +46,9 @@ class _NexoAppState extends State<NexoApp> {
     if (previous != null && previous != authenticated) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         navigatorKey.currentState?.pushNamedAndRemoveUntil(
-          authenticated ? NexoRoutes.home : NexoRoutes.login,
+          authenticated
+              ? (auth.justRegistered ? NexoRoutes.teams : NexoRoutes.home)
+              : NexoRoutes.login,
           (_) => false,
         );
       });

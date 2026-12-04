@@ -116,6 +116,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/games/{game_id}', [GameController::class, 'show'])->name('games.show');
         Route::patch('/games/{game_id}', [GameController::class, 'update'])->name('games.update');
         Route::post('/games/{game_id}/archive', [GameController::class, 'archive'])->name('games.archive');
+        Route::get('/games/{game_id}/sessions', [GameSessionController::class, 'index'])->whereUuid('game_id')->name('sessions.by-game');
         Route::get('/game-sessions', [GameSessionController::class, 'index'])->name('sessions.index');
         Route::post('/game-sessions', [GameSessionController::class, 'create'])->name('sessions.create');
         Route::get('/game-sessions/{session_id}', [GameSessionController::class, 'show'])->name('sessions.show');

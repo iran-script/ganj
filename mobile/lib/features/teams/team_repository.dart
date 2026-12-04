@@ -73,9 +73,9 @@ class TeamRepository {
             idempotencyKey: _uuid.v4()),
       );
 
-  Future<NexoTeam> join(String inviteCode) async => NexoTeam.fromJson(
+  Future<NexoTeam> join(String inviteCode, {String? roomId}) async => NexoTeam.fromJson(
         await api.post('/teams/join',
-            body: {'invite_code': inviteCode.trim()},
+            body: {'invite_code': inviteCode.trim(), if (roomId != null) 'room_id': roomId},
             idempotent: true,
             idempotencyKey: _uuid.v4()),
       );
@@ -105,6 +105,7 @@ class LobbySession {
     required this.status,
     required this.teams,
     this.registrationClosesAt,
+    this.scheduledStartAt,
   });
 
   final String id;
@@ -112,12 +113,15 @@ class LobbySession {
   final String status;
   final List<SessionTeam> teams;
   final String? registrationClosesAt;
+  final DateTime? scheduledStartAt;
 
   factory LobbySession.fromJson(Map<String, dynamic> json) => LobbySession(
         id: json['id'] as String? ?? '',
         gameId: json['game_id'] as String? ?? '',
         status: json['status'] as String? ?? 'UNKNOWN',
         registrationClosesAt: json['registration_closes_at'] as String?,
+        scheduledStartAt: DateTime.tryParse(
+            json['scheduled_start_at'] as String? ?? '')?.toLocal(),
         teams: (json['teams'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(SessionTeam.fromJson)
@@ -171,8 +175,9 @@ class LobbyRepository {
   LobbyRepository(this.api);
   final ApiClient api;
 
-  Future<List<LobbySession>> sessions() async {
-    final response = await api.get('/game-sessions');
+  Future<List<LobbySession>> sessions({String? gameId}) async {
+    final response = await api.get(
+        gameId == null ? '/game-sessions' : '/games/$gameId/sessions');
     return (response['items'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(LobbySession.fromJson)

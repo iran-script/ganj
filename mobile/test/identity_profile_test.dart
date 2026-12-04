@@ -327,6 +327,38 @@ void main() {
     auth.dispose();
   });
 
+  testWidgets('a newly registered player lands on the team choices',
+      (tester) async {
+    final auth = AuthController(ApiClient(
+      store: TestSecureStore(),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/auth/register')) {
+          return jsonResponse({
+            'data': {
+              'user': profileJson(),
+              'token': 'registered-token',
+              'device': {'device_uuid': deviceUuid},
+            },
+          }, 201);
+        }
+        expect(request.url.path, endsWith('/teams'));
+        return jsonResponse({'data': []}, 200);
+      }),
+    ), database: NoopLocalDatabase());
+    await tester.pumpWidget(NexoApp(authController: auth));
+    await tester.pumpAndSettle();
+    await auth.register(
+      name: 'آرمان',
+      email: 'arman@example.test',
+      mobile: '',
+      password: 'secure-password-12',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ساخت تیم'), findsOneWidget);
+    expect(find.text('ورود با کد دعوت'), findsOneWidget);
+  });
+
   testWidgets('expired token clears protected navigation and returns to login',
       (tester) async {
     var profileReads = 0;

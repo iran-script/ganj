@@ -200,7 +200,7 @@ class NexoCityHeader extends StatelessWidget {
           gradient: const LinearGradient(
             begin: AlignmentDirectional.topStart,
             end: AlignmentDirectional.bottomEnd,
-            colors: [Color(0xff182f3c), Color(0xff0b1a22)],
+            colors: [Color(0xff214446), Color(0xff101f21)],
           ),
           borderRadius: BorderRadius.circular(NexoTheme.radiusLarge),
           border: Border.all(color: NexoTheme.border),
@@ -247,7 +247,7 @@ class NexoCityArtwork extends StatelessWidget {
           gradient: LinearGradient(
             begin: AlignmentDirectional.topStart,
             end: AlignmentDirectional.bottomEnd,
-            colors: [Color(0xff1d3d4f), Color(0xff0b1a25)],
+            colors: [Color(0xff244b4b), Color(0xff101f21)],
           ),
         ),
         child: const Stack(children: [

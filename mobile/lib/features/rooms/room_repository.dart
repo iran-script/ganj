@@ -8,6 +8,7 @@ class GameRoomSummary {
       required this.name,
       required this.status,
       required this.sessionStatus,
+      this.sessionId,
       required this.capacity,
       required this.teamCount,
       required this.city,
@@ -19,10 +20,14 @@ class GameRoomSummary {
   final String name;
   final String status;
   final String? sessionStatus;
+  final String? sessionId;
   final int capacity;
   final int teamCount;
   final String? city;
   final List<Map<String, dynamic>> teams;
+
+  bool get containsMyTeam =>
+      teams.any((team) => team['actor_is_member'] == true);
 
   factory GameRoomSummary.fromJson(Map<String, dynamic> json) =>
       GameRoomSummary(
@@ -32,6 +37,7 @@ class GameRoomSummary {
         name: json['name'] as String? ?? '',
         status: json['status'] as String? ?? 'OPEN',
         sessionStatus: json['session_status'] as String?,
+        sessionId: json['session_id'] as String?,
         capacity: (json['capacity'] as num?)?.toInt() ?? 5,
         teamCount: (json['team_count'] as num?)?.toInt() ?? 0,
         city: json['city'] as String?,

@@ -27,6 +27,7 @@ class AuthController extends ChangeNotifier {
   UserProfile? profile;
   bool loading = true;
   bool signingIn = false;
+  bool justRegistered = false;
   bool expiring = false;
   ApiError? error;
 
@@ -75,6 +76,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> login(String identifier, String password) async {
     if (signingIn) return;
+    justRegistered = false;
     signingIn = true;
     error = null;
     notifyListeners();
@@ -133,6 +135,7 @@ class AuthController extends ChangeNotifier {
         if (mobile.trim().isNotEmpty) 'mobile': mobile.trim(),
         'password': password,
       });
+      justRegistered = true;
     } catch (exception) {
       error = _toApiError(exception);
       throw error!;

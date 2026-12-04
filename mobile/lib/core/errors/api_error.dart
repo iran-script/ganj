@@ -12,6 +12,8 @@ class ApiError implements Exception {
   final Map<String, dynamic>? details;
 
   String get userMessage => switch (code) {
+        'ROOM_INVITE_NOT_APPLICABLE' =>
+          'این کد برای عضویت در تیم‌های این اتاق قابل استفاده نیست.',
         'INVALID_CREDENTIALS' => 'شماره موبایل یا رمز عبور صحیح نیست',
         'NETWORK_ERROR' => 'ارتباط با سرور برقرار نشد',
         'VALIDATION_FAILED' =>

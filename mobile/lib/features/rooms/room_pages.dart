@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/nexo_components.dart';
@@ -5,6 +7,8 @@ import '../../app/nexo_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/errors/api_error.dart';
+import '../runtime/gameplay_page.dart';
+import '../teams/lobby_page.dart';
 import '../teams/team_repository.dart';
 import 'room_repository.dart';
 
@@ -89,13 +93,22 @@ class _RoomListPageState extends State<RoomListPage> {
                 );
               }
 
-              final availableRooms = snapshot.data ?? const [];
+              final rooms = snapshot.data ?? const <GameRoomSummary>[];
+              final availableRooms = [
+                ...rooms.where((room) => room.containsMyTeam),
+                ...rooms.where((room) => !room.containsMyTeam),
+              ];
               return RefreshIndicator(
                 onRefresh: _refresh,
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
+                    if (widget.game['description'] case final String description
+                        when description.trim().isNotEmpty) ...[
+                      Text(description.trim()),
+                      const SizedBox(height: 16),
+                    ],
                     _MyTeamsPanel(
                       future: myTeams,
                       userId: widget.auth.user?['id'] as String? ?? '',
@@ -229,6 +242,7 @@ class _RoomCard extends StatelessWidget {
         ),
         title: Text(room.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
+          '${room.containsMyTeam ? 'اتاق تیم شما  •  ' : ''}'
           '${status.label}  •  ${_faNumber(room.teamCount)} از ${_faNumber(room.capacity)} تیم'
           '${remaining == 0 ? '' : '  •  ${_faNumber(remaining)} جای خالی'}',
         ),
@@ -255,24 +269,277 @@ class RoomDetailPage extends StatefulWidget {
   State<RoomDetailPage> createState() => _RoomDetailPageState();
 }
 
-class _RoomDetailPageState extends State<RoomDetailPage> {
-  late Future<GameRoomSummary> room = _load();
+class _RoomDetailPageState extends State<RoomDetailPage>
+    with WidgetsBindingObserver {
+  static const _refreshInterval = Duration(seconds: 5);
+  late Future<(GameRoomSummary, LobbySession?)> room;
+  late final LobbyRepository lobby = LobbyRepository(widget.auth.api);
+  bool settingReady = false;
+  bool _polling = false;
+  bool _manualRefresh = false;
+  bool _statusStale = false;
+  bool _watchRoom = false;
+  int _refreshRevision = 0;
+  Timer? _statusTimer;
   late final TeamRepository teamRepository = TeamRepository(widget.auth.api);
   late Future<List<NexoTeam>> myTeams = teamRepository.list();
   final Map<String, String> addTeamKeys = {};
   bool joining = false;
   bool addingTeam = false;
 
-  Future<GameRoomSummary> _load() => widget.repository.show(widget.roomId);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    room = _load().then((result) {
+      if (mounted && _refreshRevision == 0) _updatePolling(result);
+      return result;
+    });
+  }
+
+  @override
+  void dispose() {
+    _statusTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+      _pollStatus();
+    } else {
+      _statusTimer?.cancel();
+    }
+  }
+
+  void _startPolling() {
+    _statusTimer?.cancel();
+    if (_watchRoom) {
+      _statusTimer = Timer.periodic(_refreshInterval, (_) => _pollStatus());
+    }
+  }
+
+  bool get _foreground {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
+  bool get _roomIsVisible =>
+      mounted && _foreground && ModalRoute.of(context)?.isCurrent == true;
+
+  void _updatePolling((GameRoomSummary, LobbySession?) result) {
+    final (value, session) = result;
+    final status = session?.status ?? value.sessionStatus;
+    final watch = value.containsMyTeam &&
+        !['RUNNING', 'FINISHED', 'CANCELLED'].contains(status);
+    if (_watchRoom == watch) return;
+    _watchRoom = watch;
+    if (_foreground) _startPolling();
+  }
+
+  Future<void> _pollStatus() async {
+    if (!_watchRoom ||
+        !_roomIsVisible ||
+        _polling ||
+        _manualRefresh ||
+        settingReady ||
+        joining ||
+        addingTeam) {
+      return;
+    }
+    _polling = true;
+    final revision = _refreshRevision;
+    try {
+      final result = await _load(requireSession: true);
+      if (_roomIsVisible && revision == _refreshRevision) {
+        setState(() {
+          room = Future.value(result);
+          _statusStale = false;
+        });
+        _updatePolling(result);
+      }
+    } catch (_) {
+      if (_roomIsVisible && revision == _refreshRevision && !_statusStale) {
+        setState(() => _statusStale = true);
+      }
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<(GameRoomSummary, LobbySession?)> _load(
+      {bool requireSession = false}) async {
+    final value = await widget.repository.show(widget.roomId);
+    final sessionId = value.sessionId;
+    if (sessionId == null) return (value, null);
+    try {
+      return (value, await lobby.session(sessionId));
+    } catch (_) {
+      if (requireSession) rethrow;
+      // The room remains visible when player status cannot be fetched.
+      return (value, null);
+    }
+  }
+
+  Future<void> _setReady(String sessionId) async {
+    if (settingReady) return;
+    _refreshRevision++;
+    setState(() => settingReady = true);
+    try {
+      await lobby.ready(sessionId, true);
+      if (mounted) await _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_apiMessage(error, subject: 'اعلام آمادگی'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => settingReady = false);
+    }
+  }
+
+  Widget _nextStep(GameRoomSummary value, LobbySession? session,
+      {required bool mayJoinTeam}) {
+    final team = _myRegistration(value, session);
+    final player = team?.players
+        .where((player) => player.userId == widget.auth.user?['id'])
+        .firstOrNull;
+    if (session != null && team != null && player != null) {
+      if (session.status == 'RUNNING' && player.status == 'ACTIVE') {
+        return _RoomAction(
+          title: 'بازی شروع شده',
+          detail: 'مأموریت فعلی تیم «${team.name}» آماده است.',
+          action: FilledButton.icon(
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('ورود به بازی'),
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => GameplayPage(
+                  sessionId: session.id,
+                  gameName: value.gameName,
+                  teamName: team.name,
+                  api: widget.auth.api,
+                ),
+              ));
+              if (mounted) await _refresh();
+            },
+          ),
+        );
+      }
+      if (session.status == 'RUNNING') {
+        return const _RoomAction(
+          title: 'بازی شروع شده',
+          detail: 'ورود شما برای این نوبت فعال نیست. با مدیر بازی هماهنگ کنید.',
+        );
+      }
+      if (['REGISTRATION', 'READY'].contains(session.status)) {
+        if (player.status == 'JOINED') {
+          return _RoomAction(
+            title: 'آمادهٔ شروع هستید؟',
+            detail: 'آمادگی را با گوشی‌ای ثبت کنید که با آن بازی می‌کنید.',
+            action: FilledButton.icon(
+              icon: const Icon(Icons.check_circle_outline),
+              label: Text(settingReady ? 'در حال ثبت آمادگی…' : 'آماده‌ام'),
+              onPressed: settingReady ? null : () => _setReady(session.id),
+            ),
+          );
+        }
+        if (player.status == 'READY') {
+          final readyCount =
+              team.players.where((player) => player.status == 'READY').length;
+          final detail = team.status != 'READY'
+              ? (readyCount < 4
+                  ? 'برای شروع، دست‌کم ۴ نفر از تیم باید آماده باشند.'
+                  : 'آمادگی کامل تیم هنوز تأیید نشده است. همین‌جا منتظر بمانید.')
+
+              : session.status == 'REGISTRATION'
+                  ? 'تیم شما آماده است. منتظر بسته شدن ثبت‌نام و شروع بازی بمانید.'
+                  : 'تیم شما آماده است. منتظر شروع مدیر بازی بمانید.';
+          return _RoomAction(title: 'آمادگی شما ثبت شد', detail: detail);
+        }
+      }
+    }
+
+    final isMember = value.containsMyTeam;
+    if (!isMember && mayJoinTeam) {
+      return _RoomAction(
+        title: 'با تیم‌تان وارد شوید',
+        detail: 'کد دعوت را از سرپرست تیم بگیرید.',
+        action: FilledButton.icon(
+          onPressed: joining ? null : _joinWithInvite,
+          icon: const Icon(Icons.key_outlined),
+          label: Text(joining
+              ? 'در حال بررسی کد دعوت…'
+              : 'عضویت در تیم با کد دعوت'),
+        ),
+      );
+    }
+    final status = session?.status ?? value.sessionStatus;
+    if (isMember && status != 'FINISHED' && status != 'CANCELLED' &&
+        status != 'PAUSED') {
+      return _RoomAction(
+        title: 'نوبت بازی تیم',
+        detail: 'سرپرست تیم نوبت را انتخاب و ثبت می‌کند. پس از ثبت، بازیکنان اعلام آمادگی می‌کنند.',
+        action: FilledButton.icon(
+          icon: const Icon(Icons.event_available_outlined),
+          label: const Text('دیدن نوبت‌های این بازی'),
+          onPressed: () async {
+            await Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => LobbyPage(
+                auth: widget.auth,
+                gameId: value.gameId,
+                gameName: value.gameName,
+                roomTeamIds: value.teams
+                    .where((team) => team['actor_is_member'] == true)
+                    .map((team) => team['id'])
+                    .whereType<String>()
+                    .toSet(),
+              ),
+            ));
+            if (mounted) await _refresh();
+          },
+        ),
+      );
+    }
+    final message = switch (status) {
+      'PAUSED' => 'مدیر بازی موقتاً بازی را متوقف کرده است.',
+      'FINISHED' => 'این بازی به پایان رسیده است.',
+      'CANCELLED' => 'این بازی لغو شده است.',
+      _ => 'برای بازی باید عضو یکی از تیم‌های این اتاق باشید.',
+    };
+    return NexoNotice(message);
+  }
+
+  SessionTeam? _myRegistration(
+      GameRoomSummary value, LobbySession? session) {
+    final userId = widget.auth.user?['id'];
+    return session?.teams.where((team) {
+      return !['REMOVED', 'DISQUALIFIED'].contains(team.status) &&
+          value.teams.any((entry) => entry['id'] == team.teamId) &&
+          team.players.any((player) =>
+              player.userId == userId &&
+              !['REMOVED', 'DISQUALIFIED'].contains(player.status));
+    }).firstOrNull;
+  }
 
   Future<void> _refresh() async {
+    _refreshRevision++;
+    final request = _load();
     setState(() {
-      room = _load();
+      room = request;
+      _manualRefresh = true;
+      _statusStale = false;
     });
     try {
-      await room;
+      final result = await request;
+      if (mounted && identical(room, request)) _updatePolling(result);
     } catch (_) {
       // The room error state shows the retry action.
+    } finally {
+      if (identical(room, request)) _manualRefresh = false;
     }
   }
 
@@ -330,7 +597,8 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
 
     setState(() => joining = true);
     try {
-      final team = await TeamRepository(widget.auth.api).join(inviteCode);
+      final team = await TeamRepository(widget.auth.api)
+          .join(inviteCode, roomId: widget.roomId);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('به تیم «${team.name}» پیوستید.')),
@@ -348,9 +616,15 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('تیم‌های اتاق')),
+        appBar: AppBar(title: const Text('اتاق بازی'), actions: [
+          IconButton(
+            tooltip: 'تازه‌سازی وضعیت اتاق',
+            icon: const Icon(Icons.refresh),
+            onPressed: _refresh,
+          ),
+        ]),
         body: SafeArea(
-          child: FutureBuilder<GameRoomSummary>(
+          child: FutureBuilder<(GameRoomSummary, LobbySession?)>(
             future: room,
             builder: (context, snapshot) {
               if (!snapshot.hasData &&
@@ -371,10 +645,14 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
                 );
               }
 
-              final value = snapshot.data!;
-              final roomStatus = _roomStatus(value.status, value.sessionStatus);
-              final mayJoinTeam = value.status == 'OPEN' &&
-                  value.teamCount < value.capacity &&
+              final (value, session) = snapshot.data!;
+              final roomStatus =
+                  _roomStatus(value.status, session?.status ?? value.sessionStatus);
+              final registration = _myRegistration(value, session);
+              final waiting = ['REGISTRATION', 'READY'].contains(session?.status);
+              final mayJoinTeam = ['OPEN', 'FULL'].contains(value.status) &&
+                  value.teams.any((team) =>
+                      ((team['member_count'] as num?) ?? 8) < 8) &&
                   (value.sessionStatus == null ||
                       value.sessionStatus == 'REGISTRATION');
               return RefreshIndicator(
@@ -383,37 +661,43 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(value.gameName,
-                                style: const TextStyle(
-                                    color: NexoTheme.amberSoft,
-                                    fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 8),
-                            Text(value.name,
-                                style: Theme.of(context).textTheme.titleLarge),
-                            if (value.city?.trim().isNotEmpty == true) ...[
-                              const SizedBox(height: 4),
-                              Text(value.city!,
-                                  style:
-                                      const TextStyle(color: NexoTheme.muted)),
-                            ],
-                            const SizedBox(height: 12),
-                            _StatusChip(
-                                label: roomStatus.label,
-                                color: roomStatus.color),
-                            const SizedBox(height: 8),
-                            Text(
-                                '${_faNumber(value.teamCount)} از ${_faNumber(value.capacity)} تیم'),
-                          ],
-                        ),
-                      ),
+                    NexoCityHeader(
+                      eyebrow: value.gameName,
+                      title: value.name,
+                      body: value.city?.trim().isNotEmpty == true
+                          ? value.city
+                          : null,
                     ),
-                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _StatusChip(label: roomStatus.label, color: roomStatus.color),
+                        Text(
+                          '${_faNumber(value.teamCount)} از ${_faNumber(value.capacity)} تیم',
+                          style: const TextStyle(color: NexoTheme.muted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _TeamsForRoomPanel(
+                      future: myTeams,
+                      room: value,
+                      userId: widget.auth.user?['id'] as String? ?? '',
+                      adding: addingTeam,
+                      onRetry: _refreshTeams,
+                      onAdd: (teams) => _addTeamToRoom(value, teams),
+                    ),
+                    if (_statusStale)
+                      const NexoNotice(
+                        'به‌روزرسانی انجام نشد. آخرین وضعیت دریافت‌شده را می‌بینید.',
+                        icon: Icons.cloud_off_outlined,
+                      ),
+                    _nextStep(value, session, mayJoinTeam: mayJoinTeam),
+                    if (waiting && registration != null)
+                      _RoomReadiness(team: registration),
+                    const SizedBox(height: 12),
                     Text('تیم‌های حاضر',
                         style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 8),
@@ -424,39 +708,6 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
                         icon: Icons.groups_outlined,
                       ),
                     for (final team in value.teams) _TeamCard(team: team),
-                    _TeamsForRoomPanel(
-                      future: myTeams,
-                      room: value,
-                      userId: widget.auth.user?['id'] as String? ?? '',
-                      adding: addingTeam,
-                      onRetry: _refreshTeams,
-                      onAdd: (teams) => _addTeamToRoom(value, teams),
-                    ),
-                    if (mayJoinTeam) ...[
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: joining ? null : _joinWithInvite,
-                        icon: joining
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: NexoTheme.background),
-                              )
-                            : const Icon(Icons.key_outlined),
-                        label: Text(joining
-                            ? 'در حال بررسی کد دعوت…'
-                            : 'عضویت در تیم با کد دعوت'),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                          'برای عضویت، کد دعوت تیم را از سرپرست آن بگیرید.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: NexoTheme.muted),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               );
@@ -464,6 +715,86 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
           ),
         ),
       );
+}
+
+class _RoomAction extends StatelessWidget {
+  const _RoomAction({
+    required this.title,
+    required this.detail,
+    this.action,
+  });
+
+  final String title;
+  final String detail;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        color: NexoTheme.surfaceRaised,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(detail, style: const TextStyle(color: NexoTheme.muted)),
+              if (action case final button?) ...[
+                const SizedBox(height: 12),
+                button,
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+class _RoomReadiness extends StatelessWidget {
+  const _RoomReadiness({required this.team});
+
+  final SessionTeam team;
+
+  @override
+  Widget build(BuildContext context) {
+    final players = team.players
+        .where((player) => !['REMOVED', 'DISQUALIFIED'].contains(player.status))
+        .toList();
+    final ready = players.where((player) => player.status == 'READY').length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('آمادگی تیم «${team.name}»',
+                style: Theme.of(context).textTheme.titleMedium),
+            Text('${_faNumber(ready)} از ${_faNumber(players.length)} بازیکن آماده‌اند'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final player in players)
+                  Chip(
+                    avatar: Icon(
+                      player.status == 'READY'
+                          ? Icons.check_circle_outline
+                          : Icons.schedule,
+                      color: player.status == 'READY'
+                          ? NexoTheme.success
+                          : NexoTheme.muted,
+                      size: 18,
+                    ),
+                    label: Text('${player.name} • '
+                        '${player.status == 'READY' ? 'آماده' : 'در انتظار'}'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _TeamsForRoomPanel extends StatelessWidget {

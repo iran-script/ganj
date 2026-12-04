@@ -128,10 +128,10 @@ void main() {
     expect(find.textContaining('کاپیتان:'), findsOneWidget);
     expect(find.text('۴ از ۸ عضو'), findsOneWidget);
     expect(find.text('آماده ثبت‌نام در بازی'), findsOneWidget);
+    expect(find.text('دریافت کد دعوت').hitTestable(), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -1200));
     await tester.pumpAndSettle();
     expect(find.text('عضو تیم'), findsWidgets);
-    expect(find.text('دریافت کد دعوت'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
@@ -324,6 +324,9 @@ void main() {
     await tester.tap(find.text('ثبت‌نام کاوشگران در نشست'));
     await tester.pumpAndSettle();
     expect(registrationKeys, hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('ثبت‌نام کاوشگران در نشست'));
     await tester.tap(find.text('ثبت‌نام کاوشگران در نشست'));
     await tester.pumpAndSettle();
     expect(registrationKeys, hasLength(2));

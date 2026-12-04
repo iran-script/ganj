@@ -9,6 +9,7 @@ import 'package:nexo_player/core/auth/auth_controller.dart';
 import 'package:nexo_player/core/storage/secure_store.dart';
 import 'package:nexo_player/features/rooms/room_pages.dart';
 import 'package:nexo_player/features/rooms/room_repository.dart';
+import 'package:nexo_player/features/runtime/gameplay_page.dart';
 
 class _MemoryStore extends SecureStore {
   final Map<String, String> values = {};
@@ -60,6 +61,102 @@ http.Response _json(Object data, [int status = 200]) => http.Response(
     );
 
 void main() {
+  testWidgets('room offers readiness and then entry for the registered player',
+      (tester) async {
+    const sessionId = 'c2dac3c1-c5ff-4460-acc3-afa17b671e30';
+    final team = myTeamJson();
+    var playerStatus = 'JOINED';
+    var teammateStatus = 'JOINED';
+    var sessionStatus = 'READY';
+    var statusUnavailable = false;
+    Map<String, dynamic> session() => {
+          'id': sessionId,
+          'status': sessionStatus,
+          'teams': [
+            {
+              'team_id': team['id'],
+              'name': team['name'],
+              'status': sessionStatus == 'RUNNING' ? 'ACTIVE' : 'REGISTERED',
+              'players': [
+                {'user_id': 'captain-public-id', 'name': 'سرپرست', 'status': playerStatus},
+                {'user_id': 'teammate-id', 'name': 'سارا', 'status': teammateStatus},
+              ],
+            },
+          ],
+        };
+    final api = ApiClient(
+      store: _MemoryStore(),
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/teams')) return _json([team]);
+        if (path.endsWith('/state')) {
+          if (statusUnavailable) {
+            return _json({'error': {'code': 'NETWORK_ERROR'}}, 503);
+          }
+          return _json(session());
+        }
+        if (path.endsWith('/players/me/runtime')) {
+          expect(path, contains('/game-sessions/$sessionId/'));
+          return _json({'status': 'ACTIVE', 'team_id': team['id']});
+        }
+        if (path.endsWith('/bind-device')) return _json(session());
+        if (path.endsWith('/ready')) {
+          expect(jsonDecode(request.body), {'ready': true});
+          playerStatus = 'READY';
+          return _json(session());
+        }
+        expect(path, contains('/rooms/'));
+        return _json({
+          ...roomJson(teamData: [
+            {'id': team['id'], 'name': team['name'], 'actor_is_member': true},
+          ]),
+          'session_id': sessionId,
+          'session_status': sessionStatus,
+        });
+      }),
+    );
+    final auth = AuthController(api)..user = {'id': 'captain-public-id'};
+    await tester.pumpWidget(MaterialApp(
+      home: RoomDetailPage(
+        auth: auth,
+        roomId: roomJson()['id'] as String,
+        repository: RoomRepository(api),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('ورود به بازی'), findsNothing);
+    expect(find.text('۰ از ۲ بازیکن آماده‌اند'), findsOneWidget);
+    await tester.tap(find.text('آماده‌ام'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('آمادگی شما ثبت شد'), findsOneWidget);
+
+    expect(find.text('۱ از ۲ بازیکن آماده‌اند'), findsOneWidget);
+    statusUnavailable = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('آخرین وضعیت دریافت‌شده'), findsOneWidget);
+    expect(find.text('۱ از ۲ بازیکن آماده‌اند'), findsOneWidget);
+
+    statusUnavailable = false;
+    teammateStatus = 'READY';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('۲ از ۲ بازیکن آماده‌اند'), findsOneWidget);
+    expect(find.text('سارا • آماده'), findsOneWidget);
+    expect(find.textContaining('آخرین وضعیت دریافت‌شده'), findsNothing);
+
+    sessionStatus = 'RUNNING';
+    playerStatus = 'ACTIVE';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('ورود به بازی'), findsOneWidget);
+    await tester.tap(find.text('ورود به بازی'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<GameplayPage>(find.byType(GameplayPage)).sessionId,
+        sessionId);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('captain can create a room with eligible team and retry safely',
       (tester) async {
     var createAttempts = 0;
@@ -211,6 +308,70 @@ void main() {
     auth.dispose();
   });
 
+  testWidgets('room captain can register the room team for a game session',
+      (tester) async {
+    final team = {
+      ...myTeamJson(),
+      'members': [
+        {'user_id': 'captain-public-id'},
+        for (var i = 1; i < 4; i++) {'user_id': 'member-$i'},
+      ],
+    };
+    const sessionId = 'c2dac3c1-c5ff-4460-acc3-afa17b671e30';
+    var registered = false;
+    Map<String, dynamic> session() => {
+          'id': sessionId,
+          'game_id': roomJson()['game_id'],
+          'status': 'REGISTRATION',
+          'teams': [
+            if (registered)
+              {
+                'team_id': team['id'],
+                'name': team['name'],
+                'players': [
+                  {'user_id': 'captain-public-id', 'status': 'JOINED'},
+                ],
+              },
+          ],
+        };
+    final api = ApiClient(
+      store: _MemoryStore(),
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (path.endsWith('/teams')) return _json([team]);
+        if (path.endsWith('/sessions')) {
+          expect(path, endsWith('/games/${roomJson()['game_id']}/sessions'));
+          return _json([session()]);
+        }
+        if (path.endsWith('/register-team')) {
+          expect(jsonDecode(request.body), {'team_id': team['id']});
+          registered = true;
+          return _json(session());
+        }
+        expect(path, contains('/rooms/'));
+        return _json(roomJson(teamData: [
+          {'id': team['id'], 'name': team['name'], 'actor_is_member': true},
+        ]));
+      }),
+    );
+    final auth = AuthController(api)..user = {'id': 'captain-public-id'};
+    await tester.pumpWidget(MaterialApp(
+      home: RoomDetailPage(
+        auth: auth,
+        roomId: roomJson()['id'] as String,
+        repository: RoomRepository(api),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('دیدن نوبت‌های این بازی'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ثبت‌نام تیم من در نشست'));
+    await tester.pumpAndSettle();
+    expect(registered, isTrue);
+    expect(find.text('اعلام آمادگی با این دستگاه'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('joining from a room uses the authorized team invite endpoint',
       (tester) async {
     final api = ApiClient(
@@ -218,11 +379,16 @@ void main() {
       client: MockClient((request) async {
         if (request.url.path
             .endsWith('/rooms/8ba17bf6-1d3e-4f05-a0a7-21e078b80d4f')) {
-          return _json(roomJson());
+          return _json(roomJson(status: 'FULL', teams: 5, teamData: [
+            {'id': 'team-public-id', 'name': 'تیم مقصد', 'member_count': 4},
+          ]));
         }
         expect(request.method, 'POST');
         expect(request.url.path, endsWith('/teams/join'));
-        expect(jsonDecode(request.body), {'invite_code': 'invite-123'});
+        expect(jsonDecode(request.body), {
+          'invite_code': 'invite-123',
+          'room_id': '8ba17bf6-1d3e-4f05-a0a7-21e078b80d4f',
+        });
         expect(request.headers['Idempotency-Key'], isNotEmpty);
         return _json({
           'id': 'team-public-id',
