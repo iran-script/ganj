@@ -49,9 +49,10 @@ class _ScorePanelState extends State<ScorePanel> {
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+      key: ValueKey('${widget.sessionId}:${widget.teamId}'),
       future: score,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+        if (snapshot.connectionState != ConnectionState.done && !snapshot.hasData) {
           return const Card(
               child: Padding(
                   padding: EdgeInsets.all(20),
