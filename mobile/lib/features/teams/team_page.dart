@@ -446,23 +446,12 @@ class _TeamIdentityCard extends StatelessWidget {
               children: [
                 const Icon(Icons.people_alt_outlined,
                     color: NexoTheme.amberSoft, size: 20),
-                Text('${_faNumber(count)} از ۸ عضو',
+                Text('${_faNumber(count)} عضو فعال',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 _TeamStatusChip(label: _teamStatus(team.status)),
               ],
             ),
             const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: (count / 8).clamp(0, 1),
-                minHeight: 8,
-                backgroundColor: NexoTheme.background,
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(NexoTheme.amber),
-                semanticsLabel: 'ظرفیت اعضای تیم',
-              ),
-            ),
           ],
         ),
       ),
@@ -477,7 +466,7 @@ class _TeamReadiness extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ready = team.eligibleForGame;
+    final ready = team.status == 'ACTIVE';
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -499,18 +488,16 @@ class _TeamReadiness extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  ready ? 'آماده ثبت‌نام در بازی' : 'هنوز آماده ثبت‌نام نیست',
+                  ready ? 'تیم فعال است' : 'تیم فعال نیست',
                   style: TextStyle(
                     color: ready ? NexoTheme.success : NexoTheme.information,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  ready
-                      ? 'تعداد اعضای تیم برای بازی مناسب است.'
-                      : 'برای ثبت‌نام، تیم باید ۴ تا ۸ عضو فعال داشته باشد.',
-                  style: const TextStyle(color: NexoTheme.muted),
+                const Text(
+                  'شرایط تعداد اعضا هنگام انتخاب بازی و بر اساس تنظیمات همان بازی بررسی می‌شود.',
+                  style: TextStyle(color: NexoTheme.muted),
                 ),
               ],
             ),
@@ -677,7 +664,7 @@ String teamError(Object error) {
   final code = error is ApiError ? error.code : '';
   return switch (code) {
     'ALREADY_TEAM_MEMBER' => 'شما هم‌اکنون عضو این تیم هستید.',
-    'TEAM_FULL' => 'ظرفیت تیم تکمیل است؛ حداکثر ۸ عضو می‌توانند عضو باشند.',
+    'TEAM_FULL' => 'ظرفیت مجاز تیم تکمیل است.',
     'INVITE_EXPIRED' => 'کد دعوت منقضی شده است؛ کد تازه‌ای بگیرید.',
     'INVITE_REVOKED' => 'این کد دعوت لغو شده است.',
     'AUTHORIZATION_DENIED' ||

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Games\GameRules;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,7 +30,16 @@ class Game extends Model
 
     protected function casts(): array
     {
-        return ['archived_at' => 'immutable_datetime', 'pricing' => 'array'];
+        return [
+            'archived_at' => 'immutable_datetime',
+            'pricing' => 'array',
+            'min_team_members' => 'integer',
+            'max_team_members' => 'integer',
+            'min_teams' => 'integer',
+            'max_teams' => 'integer',
+            'require_device_binding' => 'boolean',
+            'require_player_readiness' => 'boolean',
+        ];
     }
 
     public function organization(): BelongsTo
@@ -55,6 +65,7 @@ class Game extends Model
             'organization' => $this->organization->publicProfile(true),
             'name' => $this->name, 'slug' => $this->slug, 'description' => $this->description, 'city' => $this->city,
             'status' => $this->status, 'default_timezone' => $this->default_timezone,
+            ...GameRules::forGame($this),
             'pricing' => $this->pricing, 'scenario_version_id' => $scenario?->public_id,
             'scenario' => $scenario ? ['id' => $scenario->scenario->public_id, 'title' => $scenario->scenario->title,
                 'status' => $scenario->status, 'version_no' => $scenario->version_no, 'version_id' => $scenario->public_id] : null,

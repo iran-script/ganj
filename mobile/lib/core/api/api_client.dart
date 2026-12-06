@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import '../config/app_config.dart';
+import 'nexo_http_client.dart';
 import '../errors/api_error.dart';
 import '../device/device_identity.dart';
 import '../storage/secure_store.dart';
@@ -95,6 +96,9 @@ class ApiClient {
         debugPrint(
             'NEXO $method request failed kind=${diagnosticFailureKind(failure)} endpoint=$diagnosticEndpoint');
       }
+      if (isTlsFailure(failure)) {
+        throw const ApiError(code: 'SSL_CERTIFICATE_INVALID', message: '');
+      }
       rethrow;
     }
     if (token != null && token.isNotEmpty) {
@@ -121,7 +125,7 @@ class ApiClient {
     if (method != 'GET') {
       request.body = jsonEncode(body);
     }
-    final client = _client ?? http.Client();
+    final client = _client ?? NexoHttpClient();
     late http.StreamedResponse response;
     late String text;
     try {
@@ -134,6 +138,9 @@ class ApiClient {
       if (kDebugMode && diagnosticRequest) {
         debugPrint(
             'NEXO $method request failed kind=${diagnosticFailureKind(failure)} endpoint=$diagnosticEndpoint');
+      }
+      if (isTlsFailure(failure)) {
+        throw const ApiError(code: 'SSL_CERTIFICATE_INVALID', message: '');
       }
       rethrow;
     } finally {
@@ -209,7 +216,7 @@ class ApiClient {
     if (generation != OfflineIdentity.instance.generation) {
       throw StateError('Identity changed.');
     }
-    final client = _client ?? http.Client();
+    final client = _client ?? NexoHttpClient();
     try {
       final baseUri = _validatedBaseUri();
       if (baseUri == null) {
@@ -244,6 +251,11 @@ class ApiClient {
         bytes.add(chunk);
       }
       return bytes.takeBytes();
+    } catch (failure) {
+      if (isTlsFailure(failure)) {
+        throw const ApiError(code: 'SSL_CERTIFICATE_INVALID', message: '');
+      }
+      rethrow;
     } finally {
       if (_client == null) client.close();
     }
@@ -278,7 +290,7 @@ class ApiClient {
     if (generation != OfflineIdentity.instance.generation) {
       throw StateError('Identity changed.');
     }
-    final client = _client ?? http.Client();
+    final client = _client ?? NexoHttpClient();
     try {
       final response =
           await client.send(request).timeout(const Duration(seconds: 120));
@@ -297,6 +309,11 @@ class ApiClient {
             statusCode: response.statusCode);
       }
       return payload['data'] as Map<String, dynamic>;
+    } catch (failure) {
+      if (isTlsFailure(failure)) {
+        throw const ApiError(code: 'SSL_CERTIFICATE_INVALID', message: '');
+      }
+      rethrow;
     } finally {
       if (_client == null) client.close();
     }
@@ -318,11 +335,34 @@ class ApiClient {
 
   static bool isNetworkFailure(Object error) =>
       (error is ApiError &&
-          ['NETWORK_ERROR', 'NETWORK_UNAVAILABLE'].contains(error.code)) ||
+          ['NETWORK_ERROR', 'NETWORK_UNAVAILABLE', 'SSL_CERTIFICATE_INVALID']
+              .contains(error.code)) ||
+      isTlsFailure(error) ||
       error is SocketException ||
       error is TimeoutException ||
       error is TlsException ||
       error is http.ClientException;
+
+  static bool isTlsFailure(Object error) {
+    if (error is ApiError && error.code == 'SSL_CERTIFICATE_INVALID') {
+      return true;
+    }
+    if (error is TlsException || error is HandshakeException) return true;
+    if (error is http.ClientException) {
+      final message = error.message.toLowerCase();
+      return message.contains('handshake') ||
+          message.contains('certificate') ||
+          message.contains('tls') ||
+          message.contains('ssl');
+    }
+    return false;
+  }
+
+  static String transportFailureCode(Object error) => isTlsFailure(error)
+      ? 'SSL_CERTIFICATE_INVALID'
+      : isNetworkFailure(error)
+          ? 'NETWORK_ERROR'
+          : 'AUTH_STORAGE_FAILED';
 
   static bool _diagnosticRequest(String path) =>
       path == '/auth/login' ||
@@ -342,6 +382,7 @@ class ApiClient {
       .join('/');
 
   static String diagnosticFailureKind(Object error) {
+    if (isTlsFailure(error)) return 'tls';
     if (error is TimeoutException) return 'timeout';
     if (error is PlatformException) return 'secure_storage_platform';
     if (error is TlsException) return 'tls';

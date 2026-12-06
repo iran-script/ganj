@@ -51,10 +51,7 @@ class AuthController extends ChangeNotifier {
       final exception = failure is ApiError
           ? failure
           : ApiError(
-              code: ApiClient.isNetworkFailure(failure)
-                  ? 'NETWORK_ERROR'
-                  : 'AUTH_STORAGE_FAILED',
-              message: '');
+              code: ApiClient.transportFailureCode(failure), message: '');
       error = exception;
       if (kDebugMode) {
         debugPrint('NEXO auth restore error.code=${exception.code}');
@@ -89,9 +86,7 @@ class AuthController extends ChangeNotifier {
       error = exception is ApiError
           ? exception
           : ApiError(
-              code: ApiClient.isNetworkFailure(exception)
-                  ? 'NETWORK_ERROR'
-                  : 'AUTH_STORAGE_FAILED',
+              code: ApiClient.transportFailureCode(exception),
               message: '',
             );
       if (error!.code == 'AUTHENTICATION_REQUIRED') {
@@ -206,9 +201,7 @@ class AuthController extends ChangeNotifier {
   ApiError _toApiError(Object exception) => exception is ApiError
       ? exception
       : ApiError(
-          code: ApiClient.isNetworkFailure(exception)
-              ? 'NETWORK_ERROR'
-              : 'AUTH_STORAGE_FAILED',
+          code: ApiClient.transportFailureCode(exception),
           message: '',
         );
 

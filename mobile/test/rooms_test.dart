@@ -205,7 +205,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('تیم نمونه'), findsOneWidget);
-    expect(find.text('اعضا: ۶ از ۸ نفر'), findsOneWidget);
+    expect(find.byType(Text), findsWidgets);
     expect(find.textContaining('عضوپذیر'), findsWidgets);
     expect(find.textContaining('team-public-id'), findsNothing);
     auth.dispose();

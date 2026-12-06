@@ -49,6 +49,28 @@ class GameApiTest extends TestCase
         $this->getJson('/api/v1/games')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $own->public_id);
     }
 
+    public function test_game_rules_are_managed_and_returned_for_single_player_and_configured_games(): void
+    {
+        $org = Organization::factory()->create();
+        $actor = User::factory()->create();
+        OrganizationMember::factory()->administrator()->create(['organization_id' => $org->id, 'user_id' => $actor->id]);
+        $this->authenticateGame($actor);
+        $created = $this->postJson('/api/v1/games', [
+            'organization_id' => $org->public_id, 'name' => 'Solo mission', 'slug' => 'solo-mission',
+            'default_timezone' => 'Asia/Tehran', 'min_team_members' => 1, 'max_team_members' => 1,
+            'min_teams' => 1, 'max_teams' => 1, 'require_device_binding' => false,
+            'require_player_readiness' => false, 'start_mode' => 'MANUAL',
+        ])->assertCreated()->assertJsonPath('data.min_team_members', 1)->assertJsonPath('data.max_team_members', 1)
+            ->assertJsonPath('data.min_teams', 1)->assertJsonPath('data.max_teams', 1)
+            ->assertJsonPath('data.require_device_binding', false)->assertJsonPath('data.require_player_readiness', false);
+
+        $id = $created->json('data.id');
+        $this->patchJson('/api/v1/games/'.$id, ['max_team_members' => 2, 'start_mode' => 'SCHEDULED'])
+            ->assertOk()->assertJsonPath('data.max_team_members', 2)->assertJsonPath('data.start_mode', 'SCHEDULED');
+        $this->patchJson('/api/v1/games/'.$id, ['min_team_members' => 3])->assertUnprocessable();
+        $this->assertSame(2, (int) Game::query()->where('public_id', $id)->value('max_team_members'));
+    }
+
     public function test_player_can_read_active_game_but_cannot_manage_or_create_games(): void
     {
         $game = Game::factory()->create();

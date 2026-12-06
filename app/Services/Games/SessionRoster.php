@@ -43,12 +43,13 @@ class SessionRoster
         if ($session->teams()->where('team_id', $team->id)->exists()) {
             throw new ApiException('CONFLICT', 'Team already has a registration in this Session.', [], 409);
         }
-        if ($session->teams()->whereNotIn('status', ['REMOVED', 'DISQUALIFIED'])->count() >= 5) {
-            throw new ApiException('SESSION_TEAM_CAPACITY_REACHED', 'The Session already has five Teams.', [], 409);
+        $rules = $session->gameRules();
+        if ($session->teams()->whereNotIn('status', ['REMOVED', 'DISQUALIFIED'])->count() >= $rules['max_teams']) {
+            throw new ApiException('SESSION_TEAM_CAPACITY_REACHED', 'The Session reached its configured team capacity.', [], 409);
         }
         $members = $team->activeMembers()->orderBy('user_id')->get();
-        if ($team->status !== 'ACTIVE' || $members->count() < 4 || $members->count() > 8) {
-            throw new ApiException('TEAM_NOT_ELIGIBLE', 'Team must have four to eight active members.', [], 409);
+        if ($team->status !== 'ACTIVE' || $members->count() < $rules['min_team_members'] || $members->count() > $rules['max_team_members']) {
+            throw new ApiException('TEAM_NOT_ELIGIBLE', 'Team membership does not meet the configured game rules.', [], 409);
         }
         $registration = new GameSessionTeam;
         $registration->forceFill(['game_session_id' => $session->id, 'team_id' => $team->id, 'status' => 'REGISTERED', 'registered_at' => now()])->save();
@@ -104,14 +105,15 @@ class SessionRoster
     public function context(GameSession $session, bool $requireReady = false): array
     {
         $registrations = $session->teams()->whereNotIn('status', ['REMOVED', 'DISQUALIFIED'])->orderBy('id')->get();
-        if ($registrations->count() < 1 || $registrations->count() > 5) {
-            throw new ApiException('SESSION_NOT_READY', 'One to five Teams are required.', [], 409);
+        $rules = $session->gameRules();
+        if ($registrations->count() < $rules['min_teams'] || $registrations->count() > $rules['max_teams']) {
+            throw new ApiException('SESSION_NOT_READY', 'Team count does not meet the configured game rules.', [], 409);
         }
         $result = [];
         foreach ($registrations as $registration) {
             $players = $registration->players()->whereNotIn('participation_status', ['REMOVED', 'DISQUALIFIED'])->orderBy('user_id')->get();
-            if ($players->count() < 4 || $players->count() > 8) {
-                throw new ApiException('TEAM_NOT_ELIGIBLE', 'Every roster must contain four to eight Players.', [], 409);
+            if ($players->count() < $rules['min_team_members'] || $players->count() > $rules['max_team_members']) {
+                throw new ApiException('TEAM_NOT_ELIGIBLE', 'Roster size does not meet the configured game rules.', [], 409);
             }
             $ready = 0;
             $data = [];
@@ -122,17 +124,17 @@ class SessionRoster
                 }
                 $device = $player->active_device_id ? UserDevice::whereKey($player->active_device_id)->lockForUpdate()->first() : null;
                 $valid = $device && $device->user_id === $player->user_id && $device->revoked_at === null;
-                if ($requireReady && $player->participation_status === 'READY' && ! $valid) {
+                if ($requireReady && $player->participation_status === 'READY' && $rules['require_device_binding'] && ! $valid) {
                     throw new ApiException('SESSION_NOT_READY', 'A READY Player no longer has a valid Device.', [], 409);
                 }
-                if ($player->participation_status === 'READY' && $valid) {
+                if ($player->participation_status === 'READY' && (! $rules['require_device_binding'] || $valid)) {
                     $ready++;
                 }
                 $data[] = ['player_id' => $player->public_id, 'user_id' => $user->public_id, 'device_id' => $valid ? $device->public_id : null,
                     'ready' => $player->participation_status === 'READY', 'joined_at' => $player->created_at->toISOString()];
             }
-            if ($requireReady && $ready < 4) {
-                throw new ApiException('SESSION_NOT_READY', 'Each Team needs four READY Players with valid bound Devices.', [], 409);
+            if ($requireReady && $rules['require_player_readiness'] && $ready < $rules['min_team_members']) {
+                throw new ApiException('SESSION_NOT_READY', 'Each Team needs the configured number of READY Players.', [], 409);
             }
             $result[] = ['team_id' => $registration->team->public_id, 'players' => $data, 'eligible' => true, 'ready_count' => $ready];
         }
@@ -143,8 +145,12 @@ class SessionRoster
     public function refreshReadiness(User $actor, GameSession $session, GameSessionTeam $registration): void
     {
         $players = $registration->players()->whereNotIn('participation_status', ['REMOVED', 'DISQUALIFIED'])->get();
-        $ready = $players->filter(fn (GameSessionPlayer $p): bool => $p->participation_status === 'READY' && $p->user->status === 'ACTIVE' && $p->device !== null && $p->device->revoked_at === null)->count();
-        $status = $players->count() >= 4 && $players->count() <= 8 && $ready >= 4 ? 'READY' : 'REGISTERED';
+        $rules = $session->gameRules();
+        $validPlayers = $players->filter(fn (GameSessionPlayer $p): bool => $p->user->status === 'ACTIVE'
+            && (! $rules['require_device_binding'] || ($p->device !== null && $p->device->revoked_at === null)));
+        $ready = $validPlayers->filter(fn (GameSessionPlayer $p): bool => $p->participation_status === 'READY')->count();
+        $teamValid = $players->count() >= $rules['min_team_members'] && $players->count() <= $rules['max_team_members'];
+        $status = $teamValid && (! $rules['require_player_readiness'] || $ready >= $rules['min_team_members']) ? 'READY' : 'REGISTERED';
         if ($registration->status !== $status) {
             $registration->forceFill(['status' => $status])->save();
             if ($status === 'READY') {

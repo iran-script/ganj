@@ -7,6 +7,7 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
 import '../../core/errors/api_error.dart';
 import '../runtime/gameplay_page.dart';
+import '../teams/team_page.dart';
 import '../teams/team_repository.dart';
 
 class GameEntryPage extends StatefulWidget {
@@ -33,6 +34,21 @@ class _GameEntryPageState extends State<GameEntryPage>
   String get gameId => widget.game['id'] as String;
   String get gameName => widget.game['name'] as String? ?? 'بازی';
   String get userId => widget.auth.user?['id'] as String? ?? '';
+  int get minTeamMembers =>
+      (widget.game['min_team_members'] as num?)?.toInt() ?? 4;
+  int get maxTeamMembers =>
+      (widget.game['max_team_members'] as num?)?.toInt() ?? 8;
+
+  bool _eligibleForGame(NexoTeam team, LobbySession session) {
+    final rules = session.gameRules.isEmpty ? widget.game : session.gameRules;
+    final minimum =
+        (rules['min_team_members'] as num?)?.toInt() ?? minTeamMembers;
+    final maximum =
+        (rules['max_team_members'] as num?)?.toInt() ?? maxTeamMembers;
+    return team.status == 'ACTIVE' &&
+        team.members.length >= minimum &&
+        team.members.length <= maximum;
+  }
 
   @override
   void initState() {
@@ -64,7 +80,9 @@ class _GameEntryPageState extends State<GameEntryPage>
 
   Future<void> refresh() async {
     if (!mounted || busy) return;
-    setState(() => content = _load());
+    setState(() {
+      content = _load();
+    });
     try {
       await content;
     } catch (_) {
@@ -102,10 +120,32 @@ class _GameEntryPageState extends State<GameEntryPage>
     }
   }
 
+  Future<void> bindDevice(LobbySession session) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await lobby.bindDevice(session.id);
+      await _reloadAfterAction();
+    } catch (error) {
+      _showError(error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _reloadAfterAction() async {
     if (!mounted) return;
-    setState(() => content = _load());
+    setState(() {
+      content = _load();
+    });
     await content;
+  }
+
+  Future<void> _openTeamManagement() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+      builder: (_) => TeamPage(auth: widget.auth),
+    ));
+    if (mounted) await refresh();
   }
 
   void _showError(Object error) {
@@ -216,6 +256,11 @@ class _GameEntryPageState extends State<GameEntryPage>
   }
 
   Widget _sessionContent(LobbySession session, List<NexoTeam> teams) {
+    final rules = session.gameRules.isEmpty ? widget.game : session.gameRules;
+    final requiresReadiness =
+        rules['require_player_readiness'] as bool? ?? true;
+    final requiresDeviceBinding =
+        rules['require_device_binding'] as bool? ?? true;
     final registered = _ownSessionTeam(session, userId);
     final player =
         registered?.players.where((item) => item.userId == userId).firstOrNull;
@@ -237,7 +282,21 @@ class _GameEntryPageState extends State<GameEntryPage>
       return const NexoLoading(message: 'بازی شروع شد…');
     }
     if (registered != null) {
-      if (player?.status == 'READY') {
+      if (requiresDeviceBinding &&
+          player?.deviceBound != true &&
+          session.status != 'RUNNING') {
+        return Column(children: [
+          const _StepCard(
+              icon: Icons.phonelink_lock,
+              title: 'اتصال دستگاه لازم است',
+              message: 'برای ورود به این بازی ابتدا دستگاه خود را متصل کنید.'),
+          const SizedBox(height: NexoSpace.x3),
+          FilledButton(
+              onPressed: busy ? null : () => bindDevice(session),
+              child: const Text('اتصال این دستگاه')),
+        ]);
+      }
+      if (!requiresReadiness || player?.status == 'READY') {
         return const _WaitingCard();
       }
       if (session.status == 'REGISTRATION' || session.status == 'READY') {
@@ -262,10 +321,15 @@ class _GameEntryPageState extends State<GameEntryPage>
       return const _WaitingCard();
     }
     final myTeams = teams
-        .where((team) => team.members.any((member) => member.userId == userId))
+        .where((team) => team.members.any(
+            (member) => member.userId == userId && member.status == 'ACTIVE'))
+        .toList(growable: false);
+    final myCaptainTeams = myTeams
+        .where((team) => team.captainUserId == userId)
         .toList(growable: false);
     final captainTeams = myTeams
-        .where((team) => team.captainUserId == userId && team.eligibleForGame)
+        .where((team) =>
+            team.captainUserId == userId && _eligibleForGame(team, session))
         .where((team) => !session.teams.any((entry) =>
             entry.teamId == team.id &&
             !['REMOVED', 'DISQUALIFIED'].contains(entry.status)))
@@ -278,10 +342,88 @@ class _GameEntryPageState extends State<GameEntryPage>
       );
     }
     if (captainTeams.isEmpty) {
-      return const _StepCard(
-        icon: Icons.groups_outlined,
-        title: 'هنوز با تیم وارد نشده‌ای',
-        message: 'از کاپیتان تیمت بخواه شما را وارد این بازی کند.',
+      if (myTeams.isEmpty) {
+        return Column(
+          children: [
+            const _StepCard(
+              icon: Icons.groups_outlined,
+              title: 'هنوز عضو تیمی نیستی',
+              message:
+                  'با کد دعوت عضو شو یا یک تیم بساز تا بتوانی وارد بازی شوی.',
+            ),
+            const SizedBox(height: NexoSpace.x3),
+            OutlinedButton.icon(
+              onPressed: busy ? null : _openTeamManagement,
+              icon: const Icon(Icons.groups_outlined),
+              label: const Text('مدیریت تیم‌ها و کد دعوت'),
+            ),
+          ],
+        );
+      }
+
+      if (myCaptainTeams.isNotEmpty) {
+        final unregisteredCaptainTeams = myCaptainTeams
+            .where((team) => !session.teams.any((entry) =>
+                entry.teamId == team.id &&
+                !['REMOVED', 'DISQUALIFIED'].contains(entry.status)))
+            .toList(growable: false);
+        if (unregisteredCaptainTeams.isNotEmpty) {
+          final largestTeam = unregisteredCaptainTeams.reduce((first, second) =>
+              first.members.length >= second.members.length ? first : second);
+          final rules = session.gameRules.isEmpty ? widget.game : session.gameRules;
+          final minimum = (rules['min_team_members'] as num?)?.toInt() ?? minTeamMembers;
+          final maximum = (rules['max_team_members'] as num?)?.toInt() ?? maxTeamMembers;
+          return Column(
+            children: [
+              _StepCard(
+                icon: Icons.group_add_outlined,
+                title: 'تیم هنوز آماده ثبت نیست',
+                message:
+                    'تیم «${largestTeam.name}» ${largestTeam.members.length} عضو فعال دارد. برای ثبت در این بازی باید $minimum تا $maximum عضو فعال داشته باشد؛ با کد دعوت اعضا را کامل کن.',
+              ),
+              const SizedBox(height: NexoSpace.x3),
+              OutlinedButton.icon(
+                onPressed: busy ? null : _openTeamManagement,
+                icon: const Icon(Icons.manage_accounts_outlined),
+                label: const Text('دعوت و مدیریت اعضای تیم'),
+              ),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            const _StepCard(
+              icon: Icons.pending_actions_outlined,
+              title: 'تیم در این نشست ثبت شده است',
+              message:
+                  'عضویت شما در فهرست این نشست نیست. از مدیر بازی بخواه وضعیت فهرست بازیکنان را بررسی کند.',
+            ),
+            const SizedBox(height: NexoSpace.x3),
+            OutlinedButton.icon(
+              onPressed: busy ? null : refresh,
+              icon: const Icon(Icons.refresh),
+              label: const Text('بررسی دوباره وضعیت نشست'),
+            ),
+          ],
+        );
+      }
+
+      return Column(
+        children: [
+          const _StepCard(
+            icon: Icons.hourglass_empty,
+            title: 'در انتظار ثبت تیم توسط کاپیتان',
+            message:
+                'عضویت شما در تیم تأیید شده است. پس از ثبت تیم توسط کاپیتان، از همین صفحه آماده‌بودنت را اعلام کن.',
+          ),
+          const SizedBox(height: NexoSpace.x3),
+          OutlinedButton.icon(
+            onPressed: busy ? null : refresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('بررسی وضعیت تیم و نشست'),
+          ),
+        ],
       );
     }
     selectedTeamId ??= captainTeams.first.id;

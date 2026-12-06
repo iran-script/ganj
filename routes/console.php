@@ -10,5 +10,6 @@ Artisan::command('inspire', function () {
 
 Schedule::command('runtime:expire-timers')->everyMinute()->withoutOverlapping();
 Schedule::command('location:maintain-history')->hourly()->withoutOverlapping();
+Schedule::command('app:start-scheduled-game-sessions')->everyMinute()->withoutOverlapping();
 
 Schedule::command('outbox:dispatch')->everyTenSeconds()->withoutOverlapping();

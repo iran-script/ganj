@@ -71,7 +71,7 @@ class Team extends Model
             'captain_user_id' => $captain?->public_id,
             'captain' => $captain ? ['id' => $captain->public_id, 'name' => $captain->name] : null,
             'members' => $activeMembers->map(fn (TeamMember $member): array => $member->publicProfile() + ['role' => $member->user_id === $this->captain_user_id ? 'CAPTAIN' : 'MEMBER'])->values()->all(),
-            'member_count' => $count, 'eligible_for_game' => $this->status === 'ACTIVE' && $count >= 4 && $count <= 8,
+            'member_count' => $count, 'eligible_for_game' => $this->status === 'ACTIVE' && $count >= 1,
             'organization' => $this->organization ? ['id' => $this->organization->public_id, 'name' => $this->organization->name] : null,
             'created_at' => $this->created_at?->toISOString(), 'updated_at' => $this->updated_at?->toISOString(), 'archived_at' => $this->archived_at?->toISOString()];
     }

@@ -9,6 +9,7 @@ use App\Models\UserDevice;
 use App\Services\Games\GameMasterAssignments;
 use App\Services\Games\GameScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\GameSessionFixtures;
@@ -22,6 +23,7 @@ class GameSessionApiTest extends TestCase
     {
         $this->adapters();
         [$admin,$game] = $this->sessionFixture(false);
+        $game->forceFill(['start_mode' => 'SCHEDULED'])->save();
         $this->authenticateGame($admin);
         $response = $this->withHeader('X-Request-Id', 'session-create')->postJson('/api/v1/game-sessions', ['game_id' => $game->public_id, 'timezone' => 'Asia/Tehran'])->assertCreated()->assertJsonPath('data.status', 'DRAFT');
         $id = $response->json('data.id');
@@ -39,7 +41,10 @@ class GameSessionApiTest extends TestCase
         $this->authenticateGame($admin);
         $this->postJson('/api/v1/game-sessions/'.$id.'/close-registration')->assertOk()->assertJsonPath('data.status', 'READY');
         $this->postJson('/api/v1/game-sessions/'.$id.'/start')->assertUnprocessable();
+        Carbon::setTestNow('2030-10-10 09:00:00 UTC');
+        $this->authenticateGame($admin);
         $this->withHeader('Idempotency-Key', 'api-start')->postJson('/api/v1/game-sessions/'.$id.'/start')->assertOk()->assertJsonPath('data.session.status', 'RUNNING');
+        Carbon::setTestNow();
         $this->getJson('/api/v1/game-sessions/'.$id.'/state')->assertOk()->assertJsonPath('data.status', 'RUNNING');
         $timeline = $this->getJson('/api/v1/game-sessions/'.$id.'/timeline?limit=2')->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('meta.pagination.has_more', true);
         $this->getJson('/api/v1/game-sessions/'.$id.'/timeline?limit=2&cursor='.$timeline->json('meta.pagination.next_cursor'))->assertOk()->assertJsonCount(2, 'data');

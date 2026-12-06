@@ -14,6 +14,8 @@ class ApiError implements Exception {
   String get userMessage => switch (code) {
         'INVALID_CREDENTIALS' => 'شماره موبایل یا رمز عبور صحیح نیست',
         'NETWORK_ERROR' => 'ارتباط با سرور برقرار نشد',
+        'SSL_CERTIFICATE_INVALID' =>
+          'گواهی SSL سرور منقضی یا تغییر کرده است. آدرس سرور و نسخهٔ QA را بررسی کنید.',
         'VALIDATION_FAILED' =>
           'اطلاعات واردشده معتبر نیست. شماره موبایل و رمز عبور را بررسی کنید.',
         'AUTH_STORAGE_FAILED' => 'ذخیره امن ورود انجام نشد. دوباره تلاش کنید.',

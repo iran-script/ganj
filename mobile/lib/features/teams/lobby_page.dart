@@ -75,7 +75,9 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
   Future<void> refresh() async {
     if (refreshing) return;
     refreshing = true;
-    setState(() => content = load());
+    setState(() {
+      content = load();
+    });
     try {
       await content;
     } catch (_) {}
@@ -104,6 +106,19 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
     setState(() => busy = true);
     try {
       await lobby.ready(session.id, ready);
+      await refresh();
+    } catch (error) {
+      if (mounted) _notice(lobbyError(error));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> bindDevice(LobbySession session) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await lobby.bindDevice(session.id);
       await refresh();
     } catch (error) {
       if (mounted) _notice(lobbyError(error));
@@ -231,7 +246,13 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
     final captainTeam = myTeams
         .where((team) =>
             team.captainUserId == userId &&
-            team.eligibleForGame &&
+            team.status == 'ACTIVE' &&
+            team.members.length >=
+                ((session.gameRules['min_team_members'] as num?)?.toInt() ??
+                    4) &&
+            team.members.length <=
+                ((session.gameRules['max_team_members'] as num?)?.toInt() ??
+                    8) &&
             !session.teams.any((entry) =>
                 entry.teamId == team.id &&
                 !['REMOVED', 'DISQUALIFIED'].contains(entry.status)))
@@ -244,7 +265,10 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
     final canReady = registered != null &&
         player != null &&
         ['REGISTRATION', 'READY'].contains(session.status) &&
-        ['JOINED', 'READY'].contains(player.status);
+        ['JOINED', 'READY'].contains(player.status) &&
+        (session.gameRules['require_player_readiness'] as bool? ?? true) &&
+        (!(session.gameRules['require_device_binding'] as bool? ?? true) ||
+            player.deviceBound);
     final ready = player?.status == 'READY';
     return Card(
       child: Padding(
@@ -297,6 +321,16 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
                   ready ? Icons.check_circle : Icons.radio_button_unchecked),
               label: Text(
                   ready ? 'لغو اعلام آمادگی' : 'اعلام آمادگی با این دستگاه'),
+            ),
+          if (registered != null &&
+              player != null &&
+              (session.gameRules['require_device_binding'] as bool? ?? true) &&
+              !player.deviceBound &&
+              ['REGISTRATION', 'READY'].contains(session.status))
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => bindDevice(session),
+              icon: const Icon(Icons.phonelink_lock),
+              label: const Text('اتصال این دستگاه'),
             ),
           if (session.status == 'RUNNING' && registered != null)
             FilledButton.icon(
@@ -372,7 +406,7 @@ String lobbyError(Object error) {
     'STATE_TRANSITION_INVALID' =>
       'ثبت‌نام این نشست باز نیست.',
     'SESSION_TEAM_CAPACITY_REACHED' => 'ظرفیت نشست (۵ تیم) تکمیل شده است.',
-    'TEAM_NOT_ELIGIBLE' => 'تیم باید ۴ تا ۸ عضو فعال داشته باشد.',
+    'TEAM_NOT_ELIGIBLE' => 'تعداد اعضای تیم با قواعد این بازی سازگار نیست.',
     'CONFLICT' => 'این تیم قبلاً ثبت شده یا در نشست تعارض عضویت دارد.',
     'AUTHORIZATION_DENIED' ||
     'AUTHORIZATION_REQUIRED' =>

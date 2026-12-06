@@ -2,7 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Game;
+use App\Models\GameSession;
 use App\Models\GameSessionRosterSnapshot;
+use App\Models\Organization;
+use App\Models\OrganizationMember;
+use App\Models\User;
 use App\Models\UserDevice;
 use App\Services\Games\BillingGate;
 use App\Services\Games\RuntimeBootstrap;
@@ -19,6 +24,58 @@ use Tests\TestCase;
 class GameSessionServiceTest extends TestCase
 {
     use GameSessionFixtures,RefreshDatabase;
+
+    public function test_single_player_game_starts_without_device_binding_or_readiness(): void
+    {
+        $fake = $this->adapters();
+        $organization = Organization::factory()->create();
+        $admin = User::factory()->create();
+        OrganizationMember::factory()->administrator()->create(['organization_id' => $organization->id, 'user_id' => $admin->id]);
+        $game = Game::factory()->create([
+            'organization_id' => $organization->id, 'min_team_members' => 1, 'max_team_members' => 1,
+            'min_teams' => 1, 'max_teams' => 1, 'require_device_binding' => false,
+            'require_player_readiness' => false,
+        ]);
+        $created = app(SessionService::class)->execute($admin, 'create', ['game_id' => $game->public_id]);
+        $session = GameSession::query()->where('public_id', $created['id'])->firstOrFail();
+        app(SessionService::class)->execute($admin, 'openRegistration', [], $session->public_id);
+        $team = $this->teamFixture(1);
+        app(SessionService::class)->execute($team->captain, 'registerTeam', ['team_id' => $team->public_id], $session->public_id);
+        app(SessionService::class)->execute($admin, 'closeRegistration', [], $session->public_id);
+
+        app(SessionService::class)->execute($admin, 'start', [], $session->public_id, key: 'solo-game-start');
+
+        $this->assertSame('RUNNING', $session->fresh()->status);
+        $this->assertSame(1, $session->players()->where('participation_status', 'ACTIVE')->count());
+        $this->assertSame(1, $fake->bootstrapCalls);
+        $this->assertSame(1, $session->gameRules()['min_team_members']);
+        $this->assertFalse($session->gameRules()['require_device_binding']);
+    }
+
+    public function test_game_rules_allow_a_team_larger_than_the_legacy_eight_player_limit(): void
+    {
+        $fake = $this->adapters();
+        $organization = Organization::factory()->create();
+        $admin = User::factory()->create();
+        OrganizationMember::factory()->administrator()->create(['organization_id' => $organization->id, 'user_id' => $admin->id]);
+        $game = Game::factory()->create([
+            'organization_id' => $organization->id, 'min_team_members' => 9, 'max_team_members' => 9,
+            'min_teams' => 1, 'max_teams' => 1, 'require_device_binding' => false,
+            'require_player_readiness' => false,
+        ]);
+        $created = app(SessionService::class)->execute($admin, 'create', ['game_id' => $game->public_id]);
+        $session = GameSession::query()->where('public_id', $created['id'])->firstOrFail();
+        app(SessionService::class)->execute($admin, 'openRegistration', [], $session->public_id);
+        $team = $this->teamFixture(9);
+        app(SessionService::class)->execute($team->captain, 'registerTeam', ['team_id' => $team->public_id], $session->public_id);
+        app(SessionService::class)->execute($admin, 'closeRegistration', [], $session->public_id);
+
+        app(SessionService::class)->execute($admin, 'start', [], $session->public_id, key: 'nine-player-game');
+
+        $this->assertSame('RUNNING', $session->fresh()->status);
+        $this->assertSame(9, $session->players()->where('participation_status', 'ACTIVE')->count());
+        $this->assertSame(1, $fake->bootstrapCalls);
+    }
 
     public function test_start_freezes_eight_players_with_exactly_four_ready_once_and_team_changes_do_not_rewrite_history(): void
     {
@@ -116,8 +173,7 @@ class GameSessionServiceTest extends TestCase
             $player->user->forceFill(['status' => 'BLOCKED'])->save();
         }
         if ($failure === 'three roster') {
-            $ids = $team->activeMembers()->with('user')->get()->pluck('user.public_id')->take(3)->all();
-            app(SessionService::class)->execute($team->captain, 'syncRoster', ['user_ids' => $ids], $session->public_id, $team->public_id);
+            $session->players()->orderBy('id')->firstOrFail()->forceFill(['participation_status' => 'REMOVED'])->save();
         }
         $this->assertDomainError($failure === 'three roster' ? 'TEAM_NOT_ELIGIBLE' : 'SESSION_NOT_READY', fn () => app(SessionService::class)->execute($admin, 'start', [], $session->public_id, key: 'structural-start'));
         $this->assertSame('READY', $session->fresh()->status);

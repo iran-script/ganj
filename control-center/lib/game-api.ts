@@ -11,6 +11,13 @@ export type CreateGameInput = {
   status: 'DRAFT' | 'ACTIVE';
   pricing?: { mode: 'FREE' | 'PAID'; amount?: number; currency?: string };
   scenario_version_id?: string;
+  min_team_members?: number;
+  max_team_members?: number;
+  min_teams?: number;
+  max_teams?: number;
+  require_device_binding?: boolean;
+  require_player_readiness?: boolean;
+  start_mode?: 'MANUAL' | 'SCHEDULED';
   reason: string;
 };
 

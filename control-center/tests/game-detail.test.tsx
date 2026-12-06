@@ -36,8 +36,18 @@ describe('game detail management', () => {
     await user.click(await screen.findByRole('button', { name: 'ویرایش بازی' }));
     await user.clear(screen.getByLabelText('نام بازی'));
     await user.type(screen.getByLabelText('نام بازی'), 'بازی ویرایش‌شده');
+    for (const label of ['حداقل اعضای هر تیم', 'حداکثر اعضای هر تیم', 'حداقل تعداد تیم‌ها', 'حداکثر تعداد تیم‌ها']) {
+      const input = screen.getByLabelText(label);
+      await user.clear(input);
+      await user.type(input, '1');
+    }
+    await user.click(screen.getByLabelText('الزام اتصال دستگاه'));
+    await user.click(screen.getByLabelText('الزام اعلام آمادگی'));
     await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
-    await waitFor(() => expect(gameApi.update).toHaveBeenCalledWith('game-1', expect.objectContaining({ name: 'بازی ویرایش‌شده', reason: expect.any(String) })));
+    await waitFor(() => expect(gameApi.update).toHaveBeenCalledWith('game-1', expect.objectContaining({
+      name: 'بازی ویرایش‌شده', min_team_members: 1, max_team_members: 1, min_teams: 1, max_teams: 1,
+      require_device_binding: false, require_player_readiness: false, start_mode: 'MANUAL', reason: expect.any(String),
+    })));
     expect(await screen.findByText('جلسه صبح')).toBeInTheDocument();
   });
 
@@ -49,6 +59,19 @@ describe('game detail management', () => {
     await user.type(screen.getByLabelText('شناسه فنی'), 'Bad Slug');
     await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
     expect(await screen.findByText('شناسه باید با حروف انگلیسی کوچک، عدد و خط تیره باشد.')).toBeInTheDocument();
+    expect(gameApi.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects inconsistent game size limits before updating', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: 'ویرایش بازی' }));
+    await user.clear(screen.getByLabelText('حداقل اعضای هر تیم'));
+    await user.type(screen.getByLabelText('حداقل اعضای هر تیم'), '9');
+    await user.clear(screen.getByLabelText('حداکثر اعضای هر تیم'));
+    await user.type(screen.getByLabelText('حداکثر اعضای هر تیم'), '4');
+    await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
+    expect(await screen.findByText('حداکثر اعضا باید با حداقل اعضا برابر یا بیشتر باشد.')).toBeInTheDocument();
     expect(gameApi.update).not.toHaveBeenCalled();
   });
 

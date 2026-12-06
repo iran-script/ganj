@@ -22,7 +22,7 @@ class TeamEvents
             throw new \LogicException('Team events require a registered type and an active transaction.');
         }
         $count = $team->activeMembers()->count();
-        $data += ['team_id' => $team->public_id, 'member_count' => $count, 'eligible_for_game' => $team->status === 'ACTIVE' && $count >= 4 && $count <= 8, 'reason' => $reason];
+        $data += ['team_id' => $team->public_id, 'member_count' => $count, 'eligible_for_game' => $team->status === 'ACTIVE' && $count >= 1, 'reason' => $reason];
         if ($target) {
             $data['user_id'] = $target->public_id;
         }

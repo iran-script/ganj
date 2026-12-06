@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Games\GameRules;
 use Illuminate\Database\Eloquent\Attributes\Guarded;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,7 +30,7 @@ class GameSession extends Model
 
     protected function casts(): array
     {
-        return array_fill_keys(['registration_opens_at', 'registration_closes_at', 'scheduled_start_at', 'started_at', 'finished_at', 'cancelled_at'], 'immutable_datetime');
+        return array_fill_keys(['registration_opens_at', 'registration_closes_at', 'scheduled_start_at', 'started_at', 'finished_at', 'cancelled_at'], 'immutable_datetime') + ['game_rules' => 'array'];
     }
 
     public function game(): BelongsTo
@@ -52,10 +53,16 @@ class GameSession extends Model
         return $this->hasMany(GameSessionPlayer::class);
     }
 
+    public function gameRules(): array
+    {
+        return GameRules::forSession($this);
+    }
+
     public function publicProfile(?User $viewer = null, bool $operational = false): array
     {
         $data = ['id' => $this->public_id, 'game_id' => $this->game->public_id,
-            'organization_id' => $this->organization->public_id, 'status' => $this->status, 'timezone' => $this->timezone];
+            'organization_id' => $this->organization->public_id, 'status' => $this->status, 'timezone' => $this->timezone,
+            'game_rules' => $this->gameRules()];
         foreach (['registration_opens_at', 'registration_closes_at', 'scheduled_start_at', 'started_at', 'finished_at', 'cancelled_at', 'created_at', 'updated_at'] as $field) {
             $data[$field] = $this->{$field}?->toISOString();
         }

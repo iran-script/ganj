@@ -25,6 +25,9 @@ class GameService
             $actor->ensureActive();
             $input = GameInput::validate($input, $action === 'create' ? 'gameCreate' : ($action === 'update' ? 'gameUpdate' : 'archive'));
             if ($action === 'create') {
+                GameRules::validate(array_replace(GameRules::DEFAULTS, array_intersect_key($input, array_flip(GameRules::FIELDS))));
+            }
+            if ($action === 'create') {
                 $context = $this->organizations->resolve($actor, $input['organization_id'], true);
                 $context->authorize('update');
                 $game = new Game;
@@ -71,7 +74,8 @@ class GameService
                 if ($oldStatus === 'ACTIVE' && ($input['status'] ?? 'ACTIVE') === 'DRAFT') {
                     throw new ApiException('STATE_TRANSITION_INVALID', 'Active games cannot return to draft.', [], 409);
                 }
-                $values = array_intersect_key($input, array_flip(['name', 'slug', 'description', 'city', 'status', 'default_timezone']));
+                GameRules::validate(array_replace(GameRules::forGame($game), array_intersect_key($input, array_flip(GameRules::FIELDS))));
+                $values = array_intersect_key($input, array_flip(['name', 'slug', 'description', 'city', 'status', 'default_timezone', ...GameRules::FIELDS]));
                 if (isset($values['slug']) && Game::where('organization_id', $game->organization_id)->where('slug', $values['slug'])->when($game->exists, fn (Builder $q): Builder => $q->whereKeyNot($game->id))->exists()) {
                     throw ValidationException::withMessages(['slug' => 'This slug is already used in the organization.']);
                 }

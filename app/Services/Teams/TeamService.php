@@ -176,11 +176,12 @@ class TeamService
         if ($team->activeMembers()->where('user_id', $actor->id)->exists()) {
             throw new ApiException('ALREADY_TEAM_MEMBER', 'You are already an active member.', [], 409);
         }
+        if (GameSession::query()->whereIn('status', ['REGISTRATION', 'READY', 'RUNNING', 'PAUSED'])
+            ->whereHas('teams', fn (Builder $sessions): Builder => $sessions->where('team_id', $team->id))->exists()) {
+            throw new ApiException('STATE_TRANSITION_INVALID', 'A player cannot join while the team is assigned to an active or pending session.', [], 409);
+        }
         if ($invite->max_uses !== null && $invite->uses_count >= $invite->max_uses) {
             throw new ApiException('ACTION_NOT_ALLOWED', 'This invitation has no remaining uses.', [], 409);
-        }
-        if ($team->activeMembers()->count() >= 8) {
-            throw new ApiException('TEAM_FULL', 'The team already has eight active members.', [], 409);
         }
         $this->addMembership($team, $actor);
         $invite->increment('uses_count');
@@ -202,9 +203,6 @@ class TeamService
         $target->ensureActive();
         if ($team->activeMembers()->where('user_id', $target->id)->exists()) {
             throw new ApiException('ALREADY_TEAM_MEMBER', 'The player is already an active member.', [], 409);
-        }
-        if ($team->activeMembers()->count() >= 8) {
-            throw new ApiException('TEAM_FULL', 'The team already has eight active members.', [], 409);
         }
         if (GameSession::query()->whereIn('status', ['REGISTRATION', 'READY', 'RUNNING', 'PAUSED'])
             ->whereHas('teams', fn (Builder $sessions): Builder => $sessions->where('team_id', $team->id))->exists()) {

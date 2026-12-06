@@ -51,13 +51,18 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
       message = null;
     });
     try {
-      await tester.test(normalized);
+      final result = await tester.test(normalized);
       if (mounted) {
         setState(() {
           address.text = normalized;
           connectionVerified = true;
         });
-        _showMessage('اتصال به سرور برقرار است.', true);
+        _showMessage(
+          result.degraded
+              ? 'اتصال برقرار است، اما وضعیت سرویس سرور degraded است.'
+              : 'اتصال به سرور برقرار است.',
+          true,
+        );
       }
     } on ServerConnectionException catch (error) {
       _showMessage(_connectionMessage(error), false);
@@ -84,8 +89,8 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
       message = null;
     });
     try {
-      final changed = await AppConfig.saveApiBaseUrl(
-          widget.auth.api.store, normalized);
+      final changed =
+          await AppConfig.saveApiBaseUrl(widget.auth.api.store, normalized);
       if (changed) await widget.auth.resetForServerChange();
       if (mounted) await widget.onSaved?.call();
     } on FormatException {
@@ -105,15 +110,19 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
     });
   }
 
-  String _connectionMessage(ServerConnectionException error) => switch (error.kind) {
+  String _connectionMessage(ServerConnectionException error) =>
+      switch (error.kind) {
         ServerConnectionFailure.timeout =>
           'پاسخی از سرور دریافت نشد. آدرس و روشن‌بودن سرور را بررسی کنید.',
         ServerConnectionFailure.network =>
           'اتصال شبکه یا DNS برقرار نشد. IP، Wi‑Fi و دسترسی شبکه را بررسی کنید.',
-        ServerConnectionFailure.http =>
-          error.statusCode == 404
-              ? 'مسیر API پیدا نشد؛ آدرس را بدون /api یا با /api/v1 وارد کنید.'
-              : 'سرور پاسخ خطا داد (${error.statusCode}).',
+        ServerConnectionFailure.ssl =>
+          'گواهی SSL سرور منقضی یا تغییر کرده است. آدرس سرور و نسخهٔ QA را بررسی کنید.',
+        ServerConnectionFailure.invalidResponse =>
+          'پاسخ سلامت سرور معتبر نیست. مسیر API و پاسخ JSON را بررسی کنید.',
+        ServerConnectionFailure.http => error.statusCode == 404
+            ? 'مسیر API پیدا نشد؛ آدرس را بدون /api یا با /api/v1 وارد کنید.'
+            : 'سرور پاسخ خطا داد (${error.statusCode}).',
       };
 
   static const _invalidAddressMessage =
@@ -148,13 +157,16 @@ class _ServerSettingsPageState extends State<ServerSettingsPage> {
                   ),
                 ),
                 const SizedBox(height: NexoSpace.x2),
-                const Text('نمونه: http://10.0.2.2:8000 یا https://api.example.com',
+                const Text(
+                    'نمونه: http://10.0.2.2:8000 یا https://api.example.com',
                     textDirection: TextDirection.ltr,
                     style: TextStyle(color: NexoTheme.muted, fontSize: 12)),
                 if (message != null) ...[
                   const SizedBox(height: NexoSpace.x4),
                   NexoNotice(message!,
-                      icon: success ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+                      icon: success
+                          ? Icons.check_circle_outline
+                          : Icons.warning_amber_rounded,
                       color: success ? NexoTheme.success : NexoTheme.danger),
                 ],
                 const SizedBox(height: NexoSpace.x6),

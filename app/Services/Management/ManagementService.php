@@ -433,11 +433,11 @@ class ManagementService
         $isSuper = in_array(RoleAssignment::SUPER_ADMIN, $global, true);
         $capabilities = [];
         if ($isSuper) {
-            $capabilities = ['admin.users.view', 'admin.users.manage', 'admin.users.status', 'admin.admins.manage', 'admin.players.view', 'admin.players.manage', 'admin.roles.view'];
+            $capabilities = ['admin.users.view', 'admin.users.manage', 'admin.users.status', 'admin.admins.manage', 'admin.players.view', 'admin.players.manage', 'admin.roles.view', 'games.manage'];
         } else {
             foreach ($memberships as $membership) {
                 if ($membership->role === OrganizationRole::OrganizationAdmin->value) {
-                    $capabilities = array_merge($capabilities, ['organization.members.manage', 'admin.players.view', 'admin.players.manage']);
+                    $capabilities = array_merge($capabilities, ['organization.members.manage', 'admin.players.view', 'admin.players.manage', 'games.manage']);
                 }
                 if ($membership->role === OrganizationRole::GameMaster->value) {
                     $capabilities[] = 'session.players.operate';

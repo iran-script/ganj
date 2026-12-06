@@ -53,7 +53,7 @@ class GameRoomService
                 return $idempotency['replay'];
             }
             $room = new GameRoom;
-            $room->forceFill(['game_id' => $game->id, 'name' => $input['name'], 'status' => 'OPEN', 'team_capacity' => 5, 'created_by' => $actor->id])->save();
+            $room->forceFill(['game_id' => $game->id, 'name' => $input['name'], 'status' => 'OPEN', 'team_capacity' => $game->max_teams, 'created_by' => $actor->id])->save();
             $this->attachTeam($room, $team, $actor);
             $result = $this->profile($room->fresh(), $actor);
             $this->idempotency->complete($idempotency['key'], $idempotency['fingerprint'], 201, ['data' => $result]);
@@ -110,7 +110,7 @@ class GameRoomService
     private function ensureEligible(Team $team, Game $game): void
     {
         if ($team->status !== 'ACTIVE' || ($team->organization_id !== null && $team->organization_id !== $game->organization_id)
-            || $team->activeMembers()->count() < 4 || $team->activeMembers()->count() > 8) {
+            || $team->activeMembers()->count() < $game->min_team_members || $team->activeMembers()->count() > $game->max_team_members) {
             throw new ApiException('TEAM_NOT_ELIGIBLE', 'Team does not meet the game room requirements.', [], 409);
         }
     }
@@ -175,7 +175,7 @@ class GameRoomService
             $count = $team->activeMembers->count();
 
             return ['id' => $team->public_id, 'name' => $team->name, 'captain' => $team->captain->name,
-                'member_count' => $count, 'eligible' => $team->status === 'ACTIVE' && $count >= 4 && $count <= 8,
+                'member_count' => $count, 'eligible' => $team->status === 'ACTIVE' && $count >= $room->game->min_team_members && $count <= $room->game->max_team_members,
                 'actor_is_member' => $team->activeMembers->contains('user_id', $actor->id),
                 'can_add_to_room' => $team->captain_user_id === $actor->id && $team->status === 'ACTIVE'];
         })->values();

@@ -37,7 +37,7 @@ class SessionService
                 $actor = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
                 $actor->ensureActive();
                 if ($action === 'syncRoster') {
-                    Validator::make($input, ['user_ids' => 'required|array|min:1|max:8', 'user_ids.*' => 'required|uuid|distinct', 'reason' => 'sometimes|nullable|string|max:1000'])->validate();
+                    Validator::make($input, ['user_ids' => 'required|array|min:1', 'user_ids.*' => 'required|uuid|distinct', 'reason' => 'sometimes|nullable|string|max:1000'])->validate();
                     if (array_diff(array_keys($input), ['user_ids', 'reason'])) {
                         throw ValidationException::withMessages(['input' => 'Unknown roster field.']);
                     }
@@ -111,6 +111,9 @@ class SessionService
                         break;
                     case 'openRegistration':
                         $this->state($session, ['DRAFT']);
+                        if ($session->gameRules()['start_mode'] === 'SCHEDULED' && $session->scheduled_start_at === null) {
+                            throw ValidationException::withMessages(['scheduled_start_at' => 'A scheduled start time is required for this game.']);
+                        }
                         if (! $this->dependencies->pricing->registrationReady($session)) {
                             throw new ApiException('SESSION_BILLING_NOT_READY', 'Registration pricing is not ready.', [], 409);
                         }
@@ -212,6 +215,9 @@ class SessionService
 
     private function configuration(GameSession $session, array $input): void
     {
+        if ($session->game_rules === null) {
+            $session->game_rules = GameRules::forGame($session->game);
+        }
         foreach (['timezone', 'registration_opens_at', 'registration_closes_at', 'scheduled_start_at'] as $field) {
             if (array_key_exists($field, $input)) {
                 $session->{$field} = $field === 'timezone' || $input[$field] === null ? $input[$field] : Carbon::parse($input[$field])->utc();
@@ -222,6 +228,9 @@ class SessionService
         }
         if ($session->scheduled_start_at && $session->registration_closes_at && $session->scheduled_start_at->lt($session->registration_closes_at)) {
             throw ValidationException::withMessages(['scheduled_start_at' => 'Scheduled Start cannot precede registration close.']);
+        }
+        if ($session->gameRules()['start_mode'] === 'MANUAL' && $session->scheduled_start_at !== null) {
+            throw ValidationException::withMessages(['scheduled_start_at' => 'This game is configured for manual start.']);
         }
     }
 
@@ -290,7 +299,7 @@ class SessionService
             throw new ApiException('RESOURCE_NOT_FOUND', 'Active roster Player not found.', [], 404);
         }
         $device = $requestDevice ? UserDevice::whereKey($requestDevice->id)->where('user_id', $actor->id)->whereNull('revoked_at')->lockForUpdate()->first() : null;
-        if (! $device || $player->active_device_id !== $device->id) {
+        if (! $device || ($session->gameRules()['require_device_binding'] && $player->active_device_id !== $device->id)) {
             throw new ApiException('DEVICE_NOT_BOUND', 'Use the bound active Device.', [], 409);
         }
         if ($lateJoin && $player->roster_frozen_at === null) {
@@ -328,6 +337,10 @@ class SessionService
     private function syncRoster(User $actor, GameSession $session, string $teamId, array $input): void
     {
         $this->state($session, ['REGISTRATION', 'READY']);
+        $rules = $session->gameRules();
+        if (count($input['user_ids']) < $rules['min_team_members'] || count($input['user_ids']) > $rules['max_team_members']) {
+            throw new ApiException('TEAM_NOT_ELIGIBLE', 'Roster size does not meet the configured game rules.', [], 409);
+        }
         $team = $this->roster->team($actor, $session, $teamId, $input);
         $registration = $session->teams()->where('team_id', $team->id)->whereIn('status', ['REGISTERED', 'READY'])->first();
         if (! $registration) {
@@ -358,6 +371,10 @@ class SessionService
     private function start(User $actor, GameSession $session, array $input): array
     {
         $this->state($session, ['READY']);
+        if ($session->gameRules()['start_mode'] === 'SCHEDULED'
+            && ($session->scheduled_start_at === null || now()->lt($session->scheduled_start_at))) {
+            throw new ApiException('ACTION_NOT_ALLOWED', 'This game starts at its scheduled time.', [], 409);
+        }
         $context = $this->roster->context($session, true);
         $billing = $this->dependencies->billingPass($session, $context, 'start');
         $assignments = $this->dependencies->assignments($session, $context);
@@ -395,7 +412,8 @@ class SessionService
             $team->forceFill(['status' => 'ACTIVE'])->save();
             $this->events->record('session_team.activated.v1', $actor, $session, ['team_id' => $team->team->public_id]);
         }
-        foreach ($session->players()->where('participation_status', 'READY')->get() as $player) {
+        $playersToActivate = $session->players()->whereIn('participation_status', $session->gameRules()['require_player_readiness'] ? ['READY'] : ['JOINED', 'READY'])->get();
+        foreach ($playersToActivate as $player) {
             $player->forceFill(['participation_status' => 'ACTIVE', 'joined_runtime_at' => now()])->save();
             $this->roster->playerEvent('player_session.activated.v1', $actor, $session, $player);
         }

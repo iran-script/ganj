@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../core/api/api_client.dart';
 import '../core/auth/auth_controller.dart';
 import '../core/config/app_config.dart';
+import '../core/config/server_connection_tester.dart';
 import '../features/auth/login_page.dart';
 import '../features/auth/register_page.dart';
 import '../features/auth/server_settings_page.dart';
@@ -17,10 +18,16 @@ import 'nexo_routes.dart';
 import 'nexo_theme.dart';
 
 class NexoApp extends StatefulWidget {
-  const NexoApp({this.authController, this.serverConfigured, super.key});
+  const NexoApp({
+    this.authController,
+    this.serverConfigured,
+    this.serverConnectionTester,
+    super.key,
+  });
 
   final AuthController? authController;
   final bool? serverConfigured;
+  final ServerConnectionTester? serverConnectionTester;
 
   @override
   State<NexoApp> createState() => _NexoAppState();
@@ -120,7 +127,11 @@ class _NexoAppState extends State<NexoApp> {
           home: auth.loading
               ? const _LoadingPage()
               : !serverConfigured
-                  ? ServerSettingsPage(auth: auth, onSaved: _serverSaved)
+                  ? ServerSettingsPage(
+                      auth: auth,
+                      onSaved: _serverSaved,
+                      connectionTester: widget.serverConnectionTester,
+                    )
                   : auth.authenticated
                       ? HomePage(auth: auth)
                       : LoginPage(auth: auth),

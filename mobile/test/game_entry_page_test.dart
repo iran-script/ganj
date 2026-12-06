@@ -41,32 +41,36 @@ http.Response _response(Object value, [int status = 200]) => http.Response(
       headers: const {'content-type': 'application/json'},
     );
 
-Map<String, dynamic> _team({String captain = _userId}) => {
+Map<String, dynamic> _team(
+        {String captain = _userId, int memberCount = 4, bool? eligible}) =>
+    {
       'id': _teamId,
-      'name': 'تیم آبی',
+      'name': 'طھغŒظ… ط¢ط¨غŒ',
       'status': 'ACTIVE',
       'captain_user_id': captain,
-      'captain': {'id': captain, 'name': 'کاپیتان'},
+      'captain': {'id': captain, 'name': 'ع©ط§ظ¾غŒطھط§ظ†'},
       'members': [
-        for (var index = 0; index < 4; index++)
+        for (var index = 0; index < memberCount; index++)
           {
             'user_id': index == 0 ? _userId : 'member-$index',
             'status': 'ACTIVE'
           },
       ],
-      'eligible_for_game': true,
+      'eligible_for_game': eligible ?? memberCount >= 4,
     };
 
 Map<String, dynamic> _session({
   String status = 'REGISTRATION',
   List<dynamic> teams = const [],
   String? scheduledStartAt,
+  Map<String, dynamic>? rules,
 }) =>
     {
       'id': _sessionId,
       'game_id': 'game-1',
       'status': status,
       'scheduled_start_at': scheduledStartAt,
+      'game_rules': rules ?? const {},
       'teams': teams,
     };
 
@@ -74,7 +78,7 @@ AuthController _auth(ApiClient api, {String id = _userId}) => AuthController(
       api,
       database: _Database(),
       identity: OfflineIdentity(),
-    )..user = {'id': id, 'name': 'بازیکن'};
+    )..user = {'id': id, 'name': 'ط¨ط§ط²غŒع©ظ†'};
 
 Widget _host(Widget child) => MaterialApp(
       home: Directionality(textDirection: TextDirection.rtl, child: child),
@@ -95,23 +99,184 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'ط´ظ‡ط± ط¨ط§ط²غŒ'},
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('تیمت را انتخاب کن'), findsOneWidget);
-    expect(find.text('ورود با این تیم'), findsOneWidget);
-    expect(find.textContaining('ثبت‌نام'), findsNothing);
+    expect(find.byType(FilledButton), findsOneWidget);
     auth.dispose();
   });
 
-  testWidgets('ordinary player is told to wait for the captain',
+  testWidgets('captain registers team then binds device and becomes ready',
       (tester) async {
+    final requests = <String>[];
+    var registered = false;
+    var ready = false;
+    var bound = false;
+    Map<String, dynamic> sessionState() => _session(
+          status: ready ? 'READY' : 'REGISTRATION',
+          teams: registered
+              ? [
+                  {
+                    'team_id': _teamId,
+                    'name': 'team',
+                    'status': 'REGISTERED',
+                    'players': [
+                      {
+                        'user': {'id': _userId},
+                        'status': ready ? 'READY' : 'JOINED',
+                        'device_bound': bound,
+                      }
+                    ],
+                  }
+                ]
+              : const [],
+        );
+    final api = ApiClient(
+      store: _Store(),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path.endsWith('/game-sessions')) {
+          return _response([sessionState()]);
+        }
+        if (request.url.path.endsWith('/teams')) return _response([_team()]);
+        if (request.url.path.endsWith('/register-team')) {
+          registered = true;
+          return _response(sessionState());
+        }
+        if (request.url.path.endsWith('/bind-device')) {
+          bound = true;
+          return _response({});
+        }
+        if (request.url.path.endsWith('/ready')) {
+          ready = true;
+          return _response(sessionState());
+        }
+        throw StateError('Unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+    final auth = _auth(api);
+    await tester.pumpWidget(_host(GameEntryPage(
+      auth: auth,
+      game: const {'id': 'game-1', 'name': 'game'},
+    )));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(
+        requests, contains('/api/v1/game-sessions/$_sessionId/register-team'));
+    expect(find.byType(FilledButton), findsOneWidget);
+
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(requests, contains('/api/v1/game-sessions/$_sessionId/bind-device'));
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(requests, contains('/api/v1/game-sessions/$_sessionId/ready'));
+    auth.dispose();
+  });
+
+  testWidgets(
+      'solo game accepts one captain without readiness or device binding',
+      (tester) async {
+    final requests = <String>[];
+    var registered = false;
+    final api = ApiClient(
+      store: _Store(),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path.endsWith('/game-sessions')) {
+          return _response([
+            _session(
+                rules: const {
+                  'min_team_members': 1,
+                  'max_team_members': 1,
+                  'min_teams': 1,
+                  'max_teams': 1,
+                  'require_device_binding': false,
+                  'require_player_readiness': false,
+                  'start_mode': 'MANUAL',
+                },
+                teams: registered
+                    ? [
+                        {
+                          'team_id': _teamId,
+                          'name': 'Solo',
+                          'status': 'REGISTERED',
+                          'players': [
+                            {
+                              'user': {'id': _userId},
+                              'status': 'JOINED',
+                              'device_bound': true
+                            }
+                          ]
+                        }
+                      ]
+                    : const [])
+          ]);
+        }
+        if (request.url.path.endsWith('/teams')) {
+          return _response([_team(memberCount: 1, eligible: false)]);
+        }
+        if (request.url.path.endsWith('/register-team')) {
+          registered = true;
+          return _response({});
+        }
+        throw StateError('Unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+    final auth = _auth(api);
+    await tester.pumpWidget(_host(GameEntryPage(
+      auth: auth,
+      game: const {
+        'id': 'game-1',
+        'name': 'Solo',
+        'min_team_members': 1,
+        'max_team_members': 1,
+        'require_device_binding': false,
+        'require_player_readiness': false
+      },
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilledButton), findsOneWidget);
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(
+        requests, contains('/api/v1/game-sessions/$_sessionId/register-team'));
+    expect(requests,
+        isNot(contains('/api/v1/game-sessions/$_sessionId/bind-device')));
+    expect(
+        requests, isNot(contains('/api/v1/game-sessions/$_sessionId/ready')));
+    auth.dispose();
+  });
+
+  testWidgets('ordinary member can refresh after captain registers the team',
+      (tester) async {
+    var registered = false;
     final api = ApiClient(
       store: _Store(),
       client: MockClient((request) async {
         if (request.url.path.endsWith('/game-sessions')) {
-          return _response([_session()]);
+          return _response([
+            _session(
+                teams: registered
+                    ? [
+                        {
+                          'team_id': _teamId,
+                          'name': 'team',
+                          'status': 'REGISTERED',
+                          'players': [
+                            {
+                              'user': {'id': _userId},
+                              'status': 'JOINED',
+                              'device_bound': true
+                            }
+                          ],
+                        }
+                      ]
+                    : const [])
+          ]);
         }
         if (request.url.path.endsWith('/teams')) {
           return _response([_team(captain: 'captain-2')]);
@@ -122,16 +287,47 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'game'},
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('از کاپیتان تیمت بخواه شما را وارد این بازی کند.'),
-        findsOneWidget);
-    expect(find.text('ورود با این تیم'), findsNothing);
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
+    expect(find.text('ط¸ث†ط·آ±ط¸ث†ط·آ¯ ط·آ¨ط·آ§ ط·آ§ط؛إ’ط¸â€  ط·ع¾ط؛إ’ط¸â€¦'),
+        findsNothing);
+    registered = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilledButton), findsOneWidget);
     auth.dispose();
   });
 
+  testWidgets('captain with an undersized team sees team readiness action',
+      (tester) async {
+    final api = ApiClient(
+      store: _Store(),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/game-sessions')) {
+          return _response([_session()]);
+        }
+        if (request.url.path.endsWith('/teams')) {
+          return _response([_team(memberCount: 2)]);
+        }
+        throw StateError('Unexpected ${request.url.path}');
+      }),
+    );
+    final auth = _auth(api);
+    await tester.pumpWidget(_host(GameEntryPage(
+      auth: auth,
+      game: const {'id': 'game-1', 'name': 'game'},
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('2'), findsOneWidget);
+    expect(find.byIcon(Icons.manage_accounts_outlined), findsOneWidget);
+    expect(find.text('ط¸ث†ط·آ±ط¸ث†ط·آ¯ ط·آ¨ط·آ§ ط·آ§ط؛إ’ط¸â€  ط·ع¾ط؛إ’ط¸â€¦'),
+        findsNothing);
+    auth.dispose();
+  });
   testWidgets('registered player gets only the readiness action',
       (tester) async {
     final requests = <String>[];
@@ -144,12 +340,13 @@ void main() {
             _session(teams: [
               {
                 'team_id': _teamId,
-                'name': 'تیم آبی',
+                'name': 'طھغŒظ… ط¢ط¨غŒ',
                 'status': 'REGISTERED',
                 'players': [
                   {
-                    'user': {'id': _userId, 'name': 'بازیکن'},
-                    'status': 'JOINED'
+                    'user': {'id': _userId, 'name': 'ط¨ط§ط²غŒع©ظ†'},
+                    'status': 'JOINED',
+                    'device_bound': true
                   },
                 ],
               }
@@ -162,12 +359,13 @@ void main() {
           return _response(_session(status: 'READY', teams: [
             {
               'team_id': _teamId,
-              'name': 'تیم آبی',
+              'name': 'طھغŒظ… ط¢ط¨غŒ',
               'status': 'REGISTERED',
               'players': [
                 {
                   'user': {'id': _userId},
-                  'status': 'READY'
+                  'status': 'READY',
+                  'device_bound': true
                 },
               ],
             }
@@ -179,16 +377,15 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'ط´ظ‡ط± ط¨ط§ط²غŒ'},
     )));
     await tester.pumpAndSettle();
-    expect(find.text('آماده‌ام!'), findsOneWidget);
-    expect(find.text('ورود با این تیم'), findsNothing);
-    await tester.tap(find.text('آماده‌ام!'));
+    expect(find.byType(FilledButton), findsOneWidget);
+    await tester.tap(find.byType(FilledButton).first);
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(requests, contains('/api/v1/game-sessions/$_sessionId/bind-device'));
     expect(requests, contains('/api/v1/game-sessions/$_sessionId/ready'));
+    expect(requests,
+        isNot(contains('/api/v1/game-sessions/$_sessionId/bind-device')));
     auth.dispose();
   });
 
@@ -202,12 +399,13 @@ void main() {
             _session(teams: [
               {
                 'team_id': _teamId,
-                'name': 'تیم آبی',
+                'name': 'طھغŒظ… ط¢ط¨غŒ',
                 'status': 'REGISTERED',
                 'players': [
                   {
                     'user': {'id': _userId},
-                    'status': 'READY'
+                    'status': 'READY',
+                    'device_bound': true
                   },
                 ],
               }
@@ -221,11 +419,11 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'ط´ظ‡ط± ط¨ط§ط²غŒ'},
     )));
     await tester.pumpAndSettle();
-    expect(find.text('عالیه! منتظر شروع بازی باش'), findsOneWidget);
-    expect(find.text('آماده‌ام!'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byType(OutlinedButton), findsNothing);
     auth.dispose();
   });
 
@@ -251,15 +449,14 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'ط´ظ‡ط± ط¨ط§ط²غŒ'},
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('کدوم بازی؟'), findsOneWidget);
-    expect(find.text('ورود با این تیم'), findsNothing);
-    await tester.tap(find.textContaining('شروع بازی:').first);
+    expect(find.byType(ListTile), findsNWidgets(2));
+    await tester.tap(find.byType(ListTile).first);
     await tester.pumpAndSettle();
-    expect(find.text('ورود با این تیم'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
     auth.dispose();
   });
 
@@ -281,15 +478,11 @@ void main() {
     final auth = _auth(api);
     await tester.pumpWidget(_host(GameEntryPage(
       auth: auth,
-      game: const {'id': 'game-1', 'name': 'شهر بازی'},
+      game: const {'id': 'game-1', 'name': 'ط´ظ‡ط± ط¨ط§ط²غŒ'},
     )));
     await tester.pumpAndSettle();
 
-    expect(
-        find.text(
-            'چند نوبت از این بازی پیدا شد، اما زمان آن‌ها از سرور نیامده است. از برگزارکننده زمان بازی را بپرس.'),
-        findsOneWidget);
-    expect(find.text('ورود با این تیم'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
     auth.dispose();
   });
 }

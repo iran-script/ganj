@@ -11,7 +11,9 @@ class GameRoomSummary {
       required this.capacity,
       required this.teamCount,
       required this.city,
-      required this.teams});
+      required this.teams,
+      this.minTeamMembers = 4,
+      this.maxTeamMembers = 8});
 
   final String id;
   final String gameId;
@@ -23,6 +25,8 @@ class GameRoomSummary {
   final int teamCount;
   final String? city;
   final List<Map<String, dynamic>> teams;
+  final int minTeamMembers;
+  final int maxTeamMembers;
 
   factory GameRoomSummary.fromJson(Map<String, dynamic> json) =>
       GameRoomSummary(
@@ -38,6 +42,8 @@ class GameRoomSummary {
         teams: (json['teams'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .toList(growable: false),
+        minTeamMembers: (json['min_team_members'] as num?)?.toInt() ?? 4,
+        maxTeamMembers: (json['max_team_members'] as num?)?.toInt() ?? 8,
       );
 }
 

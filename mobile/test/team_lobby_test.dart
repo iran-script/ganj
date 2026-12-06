@@ -126,8 +126,7 @@ void main() {
     expect(createCalls, 1);
     expect(find.text('کاوشگران'), findsOneWidget);
     expect(find.textContaining('کاپیتان:'), findsOneWidget);
-    expect(find.text('۴ از ۸ عضو'), findsOneWidget);
-    expect(find.text('آماده ثبت‌نام در بازی'), findsOneWidget);
+    expect(find.text('۴ عضو فعال'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(0, -1200));
     await tester.pumpAndSettle();
     expect(find.text('عضو تیم'), findsWidgets);
@@ -158,6 +157,42 @@ void main() {
     expect((await repository.createInvite(teamId))['invite_code'],
         'secret-returned-once');
     expect(paths, ['/api/v1/teams/join', '/api/v1/teams/$teamId/invites']);
+  });
+
+  testWidgets(
+      'joining by invite returns to teams and reloads server membership',
+      (tester) async {
+    var joined = false;
+    var teamListCalls = 0;
+    final api = ApiClient(
+      store: _MemoryStore(),
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/teams') && request.method == 'GET') {
+          teamListCalls++;
+          return response(joined ? [teamJson()] : []);
+        }
+        if (request.url.path.endsWith('/teams/join')) {
+          expect(jsonDecode(request.body), {'invite_code': 'invite-123'});
+          joined = true;
+          return response(teamJson());
+        }
+        throw StateError('Unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+    final controller = auth(api)..user = {'id': 'member-1', 'name': 'Member'};
+    await tester.pumpWidget(host(TeamPage(auth: controller)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.key_outlined));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'invite-123');
+    await tester.tap(find.byIcon(Icons.group_add_outlined));
+    await tester.pumpAndSettle();
+
+    expect(joined, isTrue);
+    expect(teamListCalls, 2);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
   });
 
   testWidgets(
@@ -241,6 +276,7 @@ void main() {
 
     await repository.registerTeam(sessionId, teamId, 'same-registration-key');
     await repository.registerTeam(sessionId, teamId, 'same-registration-key');
+    await repository.bindDevice(sessionId);
     await repository.ready(sessionId, true);
     expect(keys, ['same-registration-key', 'same-registration-key']);
     expect(requests, [
@@ -273,7 +309,8 @@ void main() {
                     'players': [
                       {
                         'user': {'id': userId, 'name': 'آرمان'},
-                        'status': 'JOINED'
+                        'status': 'JOINED',
+                        'device_bound': true
                       }
                     ],
                   }
@@ -305,7 +342,8 @@ void main() {
               'players': [
                 {
                   'user': {'id': userId, 'name': 'آرمان'},
-                  'status': 'JOINED'
+                  'status': 'JOINED',
+                  'device_bound': true
                 }
               ],
             }
@@ -338,11 +376,11 @@ void main() {
       'team and lobby errors explain capacity, expiry, eligibility, and captain permissions',
       () {
     expect(teamError(const ApiError(code: 'TEAM_FULL', message: '')),
-        contains('۸ عضو'));
+        contains('تکمیل'));
     expect(teamError(const ApiError(code: 'INVITE_EXPIRED', message: '')),
         contains('منقضی'));
     expect(lobbyError(const ApiError(code: 'TEAM_NOT_ELIGIBLE', message: '')),
-        contains('۴ تا ۸'));
+        contains('قواعد'));
     expect(
         lobbyError(const ApiError(code: 'AUTHORIZATION_DENIED', message: '')),
         contains('کاپیتان'));

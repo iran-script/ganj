@@ -99,6 +99,12 @@ class _RoomListPageState extends State<RoomListPage> {
                     _MyTeamsPanel(
                       future: myTeams,
                       userId: widget.auth.user?['id'] as String? ?? '',
+                      minTeamMembers:
+                          (widget.game['min_team_members'] as num?)?.toInt() ??
+                              4,
+                      maxTeamMembers:
+                          (widget.game['max_team_members'] as num?)?.toInt() ??
+                              8,
                       onRetry: _refreshTeams,
                       onCreate: _createRoom,
                     ),
@@ -138,12 +144,16 @@ class _MyTeamsPanel extends StatelessWidget {
   const _MyTeamsPanel({
     required this.future,
     required this.userId,
+    required this.minTeamMembers,
+    required this.maxTeamMembers,
     required this.onRetry,
     required this.onCreate,
   });
 
   final Future<List<NexoTeam>> future;
   final String userId;
+  final int minTeamMembers;
+  final int maxTeamMembers;
   final Future<void> Function() onRetry;
   final Future<void> Function(List<NexoTeam>) onCreate;
 
@@ -178,7 +188,10 @@ class _MyTeamsPanel extends StatelessWidget {
 
           final eligibleTeams = (snapshot.data ?? const <NexoTeam>[])
               .where((team) =>
-                  team.captainUserId == userId && team.eligibleForGame)
+                  team.captainUserId == userId &&
+                  team.status == 'ACTIVE' &&
+                  team.members.length >= minTeamMembers &&
+                  team.members.length <= maxTeamMembers)
               .toList(growable: false);
           return Card(
             child: Padding(
@@ -191,7 +204,7 @@ class _MyTeamsPanel extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     eligibleTeams.isEmpty
-                        ? 'برای ساخت اتاق، سرپرست یک تیم فعال با ۴ تا ۸ عضو باشید.'
+                        ? 'برای ساخت اتاق، سرپرست یک تیم فعال باشید که تعداد اعضایش با قواعد این بازی سازگار باشد.'
                         : 'تیم سرپرستی شما همراه ساخت اتاق ثبت می‌شود.',
                     style: const TextStyle(color: NexoTheme.muted),
                   ),
@@ -292,7 +305,9 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
     final availableTeams = eligibleTeams
         .where((team) =>
             team.captainUserId == (widget.auth.user?['id'] as String? ?? '') &&
-            team.eligibleForGame &&
+            team.status == 'ACTIVE' &&
+            team.members.length >= currentRoom.minTeamMembers &&
+            team.members.length <= currentRoom.maxTeamMembers &&
             !currentRoom.teams.any((roomTeam) => roomTeam['id'] == team.id))
         .toList(growable: false);
     if (availableTeams.isEmpty) return;
@@ -515,7 +530,9 @@ class _TeamsForRoomPanel extends StatelessWidget {
           final available = (snapshot.data ?? const <NexoTeam>[])
               .where((team) =>
                   team.captainUserId == userId &&
-                  team.eligibleForGame &&
+                  team.status == 'ACTIVE' &&
+                  team.members.length >= room.minTeamMembers &&
+                  team.members.length <= room.maxTeamMembers &&
                   !room.teams.any((entry) => entry['id'] == team.id))
               .toList(growable: false);
           final roomAcceptsTeams = room.status == 'OPEN' &&
@@ -672,8 +689,7 @@ class _TeamPickerDialog extends StatelessWidget {
               for (final team in teams)
                 ListTile(
                   title: Text(team.name),
-                  subtitle:
-                      Text('اعضا: ${_faNumber(team.members.length)} از ۸ نفر'),
+                  subtitle: Text('اعضا: ${_faNumber(team.members.length)}'),
                   onTap: () => Navigator.of(context).pop(team),
                 ),
             ],
@@ -721,7 +737,7 @@ class _TeamCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text('سرپرست: ${team['captain'] as String? ?? 'اعلام نشده'}'),
             const SizedBox(height: 4),
-            Text('اعضا: ${_faNumber(members)} از ۸ نفر'),
+            Text('اعضا: ${_faNumber(members)}'),
             const SizedBox(height: 8),
             _StatusChip(
               label: canRecruit

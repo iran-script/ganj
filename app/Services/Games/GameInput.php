@@ -14,6 +14,13 @@ class GameInput
         $reason = ['sometimes', 'nullable', 'string', 'max:1000'];
         $game = ['name' => ['required', 'string', 'max:255'], 'slug' => ['required', 'string', 'max:100', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/'], 'description' => ['sometimes', 'nullable', 'string', 'max:10000'], 'city' => ['sometimes', 'nullable', 'string', 'max:120'], 'default_timezone' => ['required', 'timezone'], 'status' => ['sometimes', 'in:DRAFT,ACTIVE']];
         $game += ['pricing' => ['sometimes', 'array:mode,amount,currency'], 'scenario_version_id' => ['sometimes', 'uuid']];
+        foreach (GameRules::FIELDS as $field) {
+            $game[$field] = match ($field) {
+                'min_team_members', 'max_team_members', 'min_teams', 'max_teams' => ['sometimes', 'integer', 'min:1', 'max:32767'],
+                'require_device_binding', 'require_player_readiness' => ['sometimes', 'boolean'],
+                'start_mode' => ['sometimes', 'in:MANUAL,SCHEDULED'],
+            };
+        }
         $session = ['timezone' => ['sometimes', 'timezone'], 'registration_opens_at' => ['sometimes', 'nullable', 'date'], 'registration_closes_at' => ['sometimes', 'nullable', 'date'], 'scheduled_start_at' => ['sometimes', 'nullable', 'date']];
         if ($action === 'index') {
             return TeamInput::validate($input, 'index');

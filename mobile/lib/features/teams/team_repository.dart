@@ -107,6 +107,7 @@ class LobbySession {
     this.registrationClosesAt,
     this.scheduledStartAt,
     this.timezone,
+    this.gameRules = const {},
   });
 
   final String id;
@@ -116,6 +117,7 @@ class LobbySession {
   final String? registrationClosesAt;
   final String? scheduledStartAt;
   final String? timezone;
+  final Map<String, dynamic> gameRules;
 
   factory LobbySession.fromJson(Map<String, dynamic> json) => LobbySession(
         id: json['id'] as String? ?? '',
@@ -124,6 +126,7 @@ class LobbySession {
         registrationClosesAt: json['registration_closes_at'] as String?,
         scheduledStartAt: json['scheduled_start_at'] as String?,
         timezone: json['timezone'] as String?,
+        gameRules: json['game_rules'] as Map<String, dynamic>? ?? const {},
         teams: (json['teams'] as List? ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(SessionTeam.fromJson)
@@ -158,10 +161,14 @@ class SessionTeam {
 
 class SessionPlayer {
   const SessionPlayer(
-      {required this.userId, required this.name, required this.status});
+      {required this.userId,
+      required this.name,
+      required this.status,
+      required this.deviceBound});
   final String userId;
   final String name;
   final String status;
+  final bool deviceBound;
 
   factory SessionPlayer.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>? ?? const {};
@@ -169,6 +176,7 @@ class SessionPlayer {
       userId: user['id'] as String? ?? json['user_id'] as String? ?? '',
       name: user['name'] as String? ?? json['name'] as String? ?? 'بازیکن',
       status: json['status'] as String? ?? 'JOINED',
+      deviceBound: json['device_bound'] as bool? ?? false,
     );
   }
 }
@@ -198,9 +206,12 @@ class LobbyRepository {
         idempotencyKey: key,
       ));
 
-  Future<LobbySession> ready(String sessionId, bool isReady) async {
+  Future<void> bindDevice(String sessionId) async {
     await api.post('/game-sessions/$sessionId/bind-device',
         body: {'device_id': await api.deviceId()});
+  }
+
+  Future<LobbySession> ready(String sessionId, bool isReady) async {
     return LobbySession.fromJson(await api.post(
       '/game-sessions/$sessionId/ready',
       body: {'ready': isReady},

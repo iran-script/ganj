@@ -35,6 +35,13 @@ export type Game = {
   status?: string;
   pricing_type?: string;
   pricing?: { mode?: 'FREE' | 'PAID'; amount?: number; currency?: string } | null;
+  min_team_members?: number;
+  max_team_members?: number;
+  min_teams?: number;
+  max_teams?: number;
+  require_device_binding?: boolean;
+  require_player_readiness?: boolean;
+  start_mode?: 'MANUAL' | 'SCHEDULED';
   scenario_version_id?: string | null;
   scenario?: { id: string; title?: string; status?: string; version_no?: number; version_id?: string } | null;
   city?: string | null;

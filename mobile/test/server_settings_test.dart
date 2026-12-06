@@ -12,7 +12,9 @@ import 'package:nexo_player/core/config/server_connection_tester.dart';
 import 'package:nexo_player/core/offline/local_database.dart';
 import 'package:nexo_player/core/offline/offline_identity.dart';
 import 'package:nexo_player/core/storage/secure_store.dart';
+import 'package:nexo_player/app/app.dart';
 import 'package:nexo_player/features/auth/server_settings_page.dart';
+import 'package:nexo_player/features/auth/login_page.dart';
 
 class _Store extends SecureStore {
   final values = <String, String>{};
@@ -41,7 +43,23 @@ AuthController _auth(_Store store) => AuthController(
 ServerConnectionTester _tester({
   Future<http.Response> Function(http.Request)? handler,
 }) => ServerConnectionTester(
-      client: MockClient(handler ?? (_) async => http.Response('{}', 200)),
+      client: MockClient(handler ?? (_) async => _healthyResponse('ok')),
+    );
+
+http.Response _healthyResponse(String status) => http.Response(
+      jsonEncode({
+        'data': {
+          'status': status,
+          'checks': {
+            'database': 'ok',
+            'postgis': 'ok',
+            'redis': 'ok',
+            'queue': 'ok',
+            'worker': status == 'degraded' ? 'unknown' : 'ok',
+          },
+        },
+      }),
+      200,
     );
 
 void main() {
@@ -96,6 +114,43 @@ void main() {
     );
   });
 
+  test('HTTP 200 degraded health is reachable', () async {
+    final result = await _tester(
+      handler: (_) async => _healthyResponse('degraded'),
+    ).test('https://api.example.com');
+
+    expect(result.degraded, isTrue);
+    expect(result.status, 'degraded');
+  });
+
+  test('HTTP success with an invalid health payload is rejected', () async {
+    await expectLater(
+      _tester(handler: (_) async => http.Response('{}', 200))
+          .test('https://api.example.com'),
+      throwsA(isA<ServerConnectionException>().having(
+        (error) => error.kind,
+        'kind',
+        ServerConnectionFailure.invalidResponse,
+      )),
+    );
+  });
+
+  test('TLS failures have a distinct classification', () async {
+    final tester = _tester(
+      handler: (_) async =>
+          throw http.ClientException('certificate handshake failed'),
+    );
+
+    await expectLater(
+      tester.test('https://api.example.com'),
+      throwsA(isA<ServerConnectionException>().having(
+        (error) => error.kind,
+        'kind',
+        ServerConnectionFailure.ssl,
+      )),
+    );
+  });
+
   test('connection timeout is classified for a useful UI message', () async {
     final tester = _tester(handler: (_) async => throw TimeoutException('slow'));
 
@@ -141,5 +196,25 @@ void main() {
     expect(store.values['nexo.api_base_url'],
         'https://api.example.com/api/v1');
     auth.dispose();
+  });
+
+  testWidgets('saving server settings opens Login', (tester) async {
+    final store = _Store();
+    final auth = _auth(store);
+    await tester.pumpWidget(MaterialApp(
+      home: NexoApp(
+        authController: auth,
+        serverConfigured: false,
+        serverConnectionTester: _tester(),
+      ),
+    ));
+
+    await tester.enterText(find.byType(TextField), 'https://api.example.com');
+    await tester.tap(find.text('ذخیره آدرس سرور'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginPage), findsOneWidget);
+    expect(store.values['nexo.api_base_url'],
+        'https://api.example.com/api/v1');
   });
 }
