@@ -3,11 +3,13 @@
 namespace App\Services\Games;
 
 use App\Exceptions\ApiException;
+use App\Models\Game;
 use App\Models\GameSession;
 use App\Models\GameSessionPlayer;
 use App\Models\GameSessionRosterSnapshot;
 use App\Models\GameSessionStateTransition;
 use App\Models\SessionReadyEvent;
+use App\Models\Team;
 use App\Models\User;
 use App\Models\UserDevice;
 use App\Services\Audit\AuditService;
@@ -25,10 +27,107 @@ class SessionService
 {
     public function __construct(private GameScope $scope, private OrganizationScope $organizations, private GameEvents $events, private SessionRoster $roster, private SessionDependencies $dependencies, private IdempotencyStore $idempotency, private AuditService $audit) {}
 
+    public function createOnDemand(User $actor, string $gameId, array $input, string $idempotencyKey, UserDevice $device): array
+    {
+        $input = GameInput::validate($input, 'onDemandCreate');
+
+        return DB::transaction(function () use ($actor, $gameId, $input, $idempotencyKey, $device): array {
+            $actor = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+            $actor->ensureActive();
+            if ($device->user_id !== $actor->id || $device->revoked_at !== null) {
+                throw new ApiException('DEVICE_NOT_BOUND', 'A valid device for this login is required.', [], 409);
+            }
+            $game = $this->scope->resolve($actor, $gameId, false, true);
+            if (! $game instanceof Game || $game->status !== 'ACTIVE'
+                || $game->organization->status !== 'ACTIVE') {
+                throw new ApiException('RESOURCE_NOT_FOUND', 'The requested Game was not found.', [], 404);
+            }
+            $rules = GameRules::forGame($game);
+            if ($rules['start_mode'] !== 'ON_DEMAND' || $rules['min_teams'] !== 1) {
+                throw new ApiException('ACTION_NOT_ALLOWED', 'This Game does not allow independent team Sessions.', [], 409);
+            }
+
+            $team = Team::where('public_id', $input['team_id'])->lockForUpdate()->first();
+            if (! $team || ($team->organization_id !== null && $team->organization_id !== $game->organization_id)
+                || ! Gate::forUser($actor)->allows('captain', $team)) {
+                throw new ApiException('RESOURCE_NOT_FOUND', 'The requested Team was not found.', [], 404);
+            }
+            $members = $team->activeMembers()->with('user')->orderBy('user_id')->get();
+            if ($team->status !== 'ACTIVE' || $members->count() < $rules['min_team_members']
+                || $members->count() > $rules['max_team_members']) {
+                throw new ApiException('TEAM_NOT_ELIGIBLE', 'Team membership does not meet the configured game rules.', [], 409);
+            }
+            foreach ($members as $member) {
+                $member->user->ensureActive();
+            }
+
+            Validator::make(['key' => $idempotencyKey], ['key' => 'required|string|min:8|max:255'])->validate();
+            $fingerprint = hash('sha256', json_encode(['createOnDemand', $game->public_id, $team->public_id, $device->public_id], JSON_THROW_ON_ERROR));
+            $key = 'on-demand:'.$actor->public_id.':'.hash('sha256', $idempotencyKey);
+            $saved = $this->idempotency->reserve($key, $fingerprint);
+            if ($saved['status'] === 'completed') {
+                return $saved['response']['data'];
+            }
+            if ($saved['status'] !== 'reserved') {
+                throw new ApiException('CONFLICT', 'The independent Session request is still processing.', [], 409);
+            }
+
+            $active = GameSession::query()->where('game_id', $game->id)->where('on_demand_team_id', $team->id)
+                ->whereNotIn('status', ['FINISHED', 'CANCELLED'])->lockForUpdate()->first();
+            if ($active) {
+                $active->loadMissing(['game', 'organization']);
+                $result = $active->publicProfile($actor, false);
+                $this->idempotency->complete($key, $fingerprint, 200, ['data' => $result]);
+
+                return $result;
+            }
+
+            $session = new GameSession;
+            $session->forceFill(['game_id' => $game->id, 'organization_id' => $game->organization_id,
+                'created_by' => $actor->id, 'timezone' => $game->default_timezone, 'status' => 'DRAFT',
+                'on_demand_team_id' => $team->id, 'game_rules' => $rules]);
+            $session->setRelation('game', $game);
+            $session->setRelation('organization', $game->organization);
+            $session->save();
+            $this->events->record('game_session.created.v1', $actor, $session);
+            if (! $this->dependencies->pricing->registrationReady($session)) {
+                throw new ApiException('SESSION_BILLING_NOT_READY', 'Paid admission is not available for independent Sessions.', [], 409);
+            }
+            $this->transition($actor, $session, 'REGISTRATION', 'registration_opened', []);
+            $this->roster->register($actor, $session, ['team_id' => $team->public_id]);
+
+            if ($rules['require_device_binding']) {
+                $this->bind($actor, $session, ['device_id' => $device->public_id], false);
+            }
+            if ($rules['require_player_readiness']) {
+                $this->ready($actor, $session, ['ready' => true], $device, false);
+            }
+
+            $result = $session->publicProfile($actor, false);
+            $this->idempotency->complete($key, $fingerprint, 201, ['data' => $result]);
+
+            return $result;
+        }, 3);
+    }
+
+    public function finishOnDemand(GameSession $session, User $actor): void
+    {
+        DB::transaction(function () use ($session, $actor): void {
+            $locked = GameSession::query()->with(['game', 'organization'])->whereKey($session->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'RUNNING' || $locked->on_demand_team_id === null
+                || $locked->gameRules()['start_mode'] !== 'ON_DEMAND'
+                || $locked->teams()->whereNotIn('status', ['FINISHED', 'REMOVED', 'DISQUALIFIED'])->exists()) {
+                return;
+            }
+            $locked->finished_at = now();
+            $this->transition($actor, $locked, 'FINISHED', 'finished', []);
+        }, 3);
+    }
+
     /** Actor -> Organization -> Game -> Session -> Team -> roster accounts/devices. All domain writes share this boundary. */
     public function execute(User $actor, string $action, array $input = [], ?string $id = null, ?string $target = null, ?string $key = null, ?UserDevice $requestDevice = null): array
     {
-        if (! in_array($action, ['create', 'update', 'openRegistration', 'closeRegistration', 'registerTeam', 'removeTeam', 'bindDevice', 'rebindDevice', 'ready', 'start', 'pause', 'resume', 'finish', 'cancel', 'syncRoster', 'lateJoin'], true)) {
+        if (! in_array($action, ['create', 'update', 'openRegistration', 'closeRegistration', 'registerTeam', 'removeTeam', 'bindDevice', 'rebindDevice', 'ready', 'start', 'startOnDemand', 'pause', 'resume', 'finish', 'cancel', 'syncRoster', 'lateJoin'], true)) {
             throw new \InvalidArgumentException('Unknown Session operation.');
         }
         $authorizedStart = null;
@@ -43,7 +142,7 @@ class SessionService
                     }
                 } else {
                     $input = GameInput::validate($input, match ($action) {
-                        'create' => 'sessionCreate','update' => 'sessionUpdate',default => $action
+                        'create' => 'sessionCreate','update' => 'sessionUpdate','startOnDemand' => 'onDemandStart',default => $action
                     });
                 }
                 if ($action === 'create') {
@@ -55,23 +154,31 @@ class SessionService
                     $session->setRelation('organization', $game->organization);
                 } else {
                     $session = $this->scope->resolve($actor, $id ?? '', true, true);
-                    if (! in_array($action, ['registerTeam', 'removeTeam', 'bindDevice', 'rebindDevice', 'ready', 'syncRoster', 'lateJoin'], true)) {
+                    if (! in_array($action, ['registerTeam', 'removeTeam', 'bindDevice', 'rebindDevice', 'ready', 'syncRoster', 'lateJoin', 'startOnDemand'], true)) {
                         Gate::forUser($actor)->authorize($action === 'cancel' && $session->started_at !== null ? 'emergency' : 'operate', [$session, $action]);
                     }
                 }
-                if ($this->organizations->isSuperAdmin($actor)) {
+                if ($this->organizations->isSuperAdmin($actor) && $action !== 'startOnDemand') {
                     GameInput::reason($input);
                 }
-                if ($action === 'start') {
+                if (in_array($action, ['start', 'startOnDemand'], true)) {
                     $authorizedStart = $session;
+                }
+                if ($action === 'startOnDemand') {
+                    $team = $session->onDemandTeam;
+                    if ($session->gameRules()['start_mode'] !== 'ON_DEMAND' || ! $team
+                        || $team->captain_user_id !== $actor->id
+                        || ! Gate::forUser($actor)->allows('captain', $team)) {
+                        throw new ApiException('RESOURCE_NOT_FOUND', 'The requested independent Session was not found.', [], 404);
+                    }
                 }
                 if ($session->organization->status !== 'ACTIVE') {
                     throw new ApiException('ACTION_NOT_ALLOWED', 'Organization is archived.', [], 409);
                 }
-                if (in_array($action, ['create', 'openRegistration', 'closeRegistration', 'registerTeam', 'start'], true) && $session->game->status !== 'ACTIVE') {
+                if (in_array($action, ['create', 'openRegistration', 'closeRegistration', 'registerTeam', 'start', 'startOnDemand'], true) && $session->game->status !== 'ACTIVE') {
                     throw new ApiException('STATE_TRANSITION_INVALID', 'An active Game is required.', [], 409);
                 }
-                if (in_array($action, ['start', 'rebindDevice', 'pause', 'resume', 'finish', 'cancel'], true) && $key === null) {
+                if (in_array($action, ['start', 'startOnDemand', 'rebindDevice', 'pause', 'resume', 'finish', 'cancel'], true) && $key === null) {
                     throw ValidationException::withMessages(['Idempotency-Key' => 'This operation requires an idempotency key.']);
                 }
                 $fingerprint = '';
@@ -144,6 +251,19 @@ class SessionService
                         $this->ready($actor, $session, $input, $requestDevice, $action === 'lateJoin');
                         break;
                     case 'start':
+                        $extra = $this->start($actor, $session, $input);
+                        break;
+                    case 'startOnDemand':
+                        if ($session->status === 'RUNNING') {
+                            break;
+                        }
+                        $this->state($session, ['REGISTRATION', 'READY']);
+                        if ($session->status === 'REGISTRATION') {
+                            $context = $this->roster->context($session);
+                            $this->dependencies->billingPass($session, $context, 'prepare');
+                            $this->dependencies->assignments($session, $context);
+                            $this->transition($actor, $session, 'READY', 'registration_closed', $input);
+                        }
                         $extra = $this->start($actor, $session, $input);
                         break;
                     case 'pause':
@@ -229,8 +349,8 @@ class SessionService
         if ($session->scheduled_start_at && $session->registration_closes_at && $session->scheduled_start_at->lt($session->registration_closes_at)) {
             throw ValidationException::withMessages(['scheduled_start_at' => 'Scheduled Start cannot precede registration close.']);
         }
-        if ($session->gameRules()['start_mode'] === 'MANUAL' && $session->scheduled_start_at !== null) {
-            throw ValidationException::withMessages(['scheduled_start_at' => 'This game is configured for manual start.']);
+        if ($session->gameRules()['start_mode'] !== 'SCHEDULED' && $session->scheduled_start_at !== null) {
+            throw ValidationException::withMessages(['scheduled_start_at' => 'A scheduled start time requires a scheduled game.']);
         }
     }
 
@@ -417,7 +537,9 @@ class SessionService
             $player->forceFill(['participation_status' => 'ACTIVE', 'joined_runtime_at' => now()])->save();
             $this->roster->playerEvent('player_session.activated.v1', $actor, $session, $player);
         }
+        $session->game_rules = GameRules::forGame($session->game()->firstOrFail());
         $session->started_at = $frozenAt;
+        $session->save();
         $this->events->record('game_session.billing_validated.v1', $actor, $session, ['billing_reference' => $billing['reference']]);
         $this->transition($actor, $session, 'RUNNING', 'started', $input, ['started_at' => $session->started_at->toISOString(), 'team_count' => count($context), 'player_count' => array_sum(array_map(fn (array $t): int => count($t['players']), $context)), 'roster_snapshot_version' => 1, 'pricing_snapshot_ref' => $pricing, 'scenario_assignments_summary' => $assignments]);
 

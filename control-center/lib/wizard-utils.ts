@@ -5,8 +5,8 @@ export function pricingLabel(mode: 'FREE' | 'PAID'): string {
   return mode === 'PAID' ? 'پولی' : 'رایگان';
 }
 
-export function isTeamEligible(memberCount: number): boolean {
-  return memberCount >= 4 && memberCount <= 8;
+export function isTeamEligible(memberCount: number, minimum = 1, maximum = 32767): boolean {
+  return memberCount >= minimum && memberCount <= maximum;
 }
 
 export function hasPublishedScenarioVersion(statuses: string[]): boolean {

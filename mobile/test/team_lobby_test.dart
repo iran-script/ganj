@@ -44,6 +44,15 @@ Map<String, dynamic> sessionJson(
       'game_id': 'game-public-id',
       'organization_id': 'organization-public-id',
       'status': status,
+      'game_rules': {
+        'min_team_members': 4,
+        'max_team_members': 8,
+        'min_teams': 1,
+        'max_teams': 5,
+        'require_device_binding': true,
+        'require_player_readiness': true,
+        'start_mode': 'MANUAL',
+      },
       'teams': teams,
     };
 

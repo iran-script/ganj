@@ -100,11 +100,9 @@ class _RoomListPageState extends State<RoomListPage> {
                       future: myTeams,
                       userId: widget.auth.user?['id'] as String? ?? '',
                       minTeamMembers:
-                          (widget.game['min_team_members'] as num?)?.toInt() ??
-                              4,
+                          (widget.game['min_team_members'] as num?)?.toInt(),
                       maxTeamMembers:
-                          (widget.game['max_team_members'] as num?)?.toInt() ??
-                              8,
+                          (widget.game['max_team_members'] as num?)?.toInt(),
                       onRetry: _refreshTeams,
                       onCreate: _createRoom,
                     ),
@@ -152,8 +150,8 @@ class _MyTeamsPanel extends StatelessWidget {
 
   final Future<List<NexoTeam>> future;
   final String userId;
-  final int minTeamMembers;
-  final int maxTeamMembers;
+  final int? minTeamMembers;
+  final int? maxTeamMembers;
   final Future<void> Function() onRetry;
   final Future<void> Function(List<NexoTeam>) onCreate;
 
@@ -186,12 +184,16 @@ class _MyTeamsPanel extends StatelessWidget {
             );
           }
 
+          final minimum = minTeamMembers;
+          final maximum = maxTeamMembers;
           final eligibleTeams = (snapshot.data ?? const <NexoTeam>[])
               .where((team) =>
                   team.captainUserId == userId &&
                   team.status == 'ACTIVE' &&
-                  team.members.length >= minTeamMembers &&
-                  team.members.length <= maxTeamMembers)
+                  minimum != null &&
+                  maximum != null &&
+                  team.members.length >= minimum &&
+                  team.members.length <= maximum)
               .toList(growable: false);
           return Card(
             child: Padding(
@@ -306,8 +308,10 @@ class _RoomDetailPageState extends State<RoomDetailPage> {
         .where((team) =>
             team.captainUserId == (widget.auth.user?['id'] as String? ?? '') &&
             team.status == 'ACTIVE' &&
-            team.members.length >= currentRoom.minTeamMembers &&
-            team.members.length <= currentRoom.maxTeamMembers &&
+            currentRoom.minTeamMembers != null &&
+            currentRoom.maxTeamMembers != null &&
+            team.members.length >= currentRoom.minTeamMembers! &&
+            team.members.length <= currentRoom.maxTeamMembers! &&
             !currentRoom.teams.any((roomTeam) => roomTeam['id'] == team.id))
         .toList(growable: false);
     if (availableTeams.isEmpty) return;
@@ -531,8 +535,10 @@ class _TeamsForRoomPanel extends StatelessWidget {
               .where((team) =>
                   team.captainUserId == userId &&
                   team.status == 'ACTIVE' &&
-                  team.members.length >= room.minTeamMembers &&
-                  team.members.length <= room.maxTeamMembers &&
+                  room.minTeamMembers != null &&
+                  room.maxTeamMembers != null &&
+                  team.members.length >= room.minTeamMembers! &&
+                  team.members.length <= room.maxTeamMembers! &&
                   !room.teams.any((entry) => entry['id'] == team.id))
               .toList(growable: false);
           final roomAcceptsTeams = room.status == 'OPEN' &&
@@ -712,9 +718,8 @@ class _TeamCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final members = (team['member_count'] as num?)?.toInt() ?? 0;
-    final remaining = (8 - members).clamp(0, 8);
     final eligible = team['eligible'] == true;
-    final canRecruit = remaining > 0 && team['actor_is_member'] != true;
+    final actorIsMember = team['actor_is_member'] == true;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -740,12 +745,12 @@ class _TeamCard extends StatelessWidget {
             Text('اعضا: ${_faNumber(members)}'),
             const SizedBox(height: 8),
             _StatusChip(
-              label: canRecruit
-                  ? 'ظرفیت خالی • ${_faNumber(remaining)} جای خالی'
-                  : remaining == 0
-                      ? 'ظرفیت تکمیل'
-                      : 'عضوگیری غیرفعال',
-              color: canRecruit ? NexoTheme.success : NexoTheme.muted,
+              label: actorIsMember
+                  ? 'عضو این تیم هستید'
+                  : eligible
+                      ? 'تیم با قوانین این بازی سازگار است'
+                      : 'تعداد اعضا با قوانین این بازی سازگار نیست',
+              color: eligible ? NexoTheme.success : NexoTheme.muted,
             ),
           ],
         ),

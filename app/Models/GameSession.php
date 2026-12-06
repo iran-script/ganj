@@ -38,6 +38,11 @@ class GameSession extends Model
         return $this->belongsTo(Game::class);
     }
 
+    public function onDemandTeam(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'on_demand_team_id');
+    }
+
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);

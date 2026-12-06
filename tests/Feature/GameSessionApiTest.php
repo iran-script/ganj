@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\UserDevice;
 use App\Services\Games\GameMasterAssignments;
 use App\Services\Games\GameScope;
+use App\Services\Games\SessionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,116 @@ use Tests\TestCase;
 class GameSessionApiTest extends TestCase
 {
     use GameSessionFixtures,RefreshDatabase;
+
+    public function test_on_demand_solo_captain_creates_and_starts_one_idempotent_session(): void
+    {
+        $dependencies = $this->adapters();
+        [, $game] = $this->sessionFixture(false);
+        $game->forceFill(['start_mode' => 'ON_DEMAND', 'min_team_members' => 1, 'max_team_members' => 1, 'min_teams' => 1])->save();
+        $team = $this->teamFixture(1);
+        $this->authenticateGame($team->captain);
+
+        $create = $this->withHeader('Idempotency-Key', 'solo-on-demand-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $team->public_id])
+            ->assertCreated()->assertJsonPath('data.status', 'REGISTRATION')->assertJsonCount(1, 'data.teams.0.players');
+        $sessionId = $create->json('data.id');
+        $this->withHeader('Idempotency-Key', 'solo-on-demand-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $team->public_id])
+            ->assertCreated()->assertJsonPath('data.id', $sessionId);
+
+        $this->withHeader('Idempotency-Key', 'solo-on-demand-start')
+            ->postJson('/api/v1/game-sessions/'.$sessionId.'/on-demand-start')
+            ->assertOk()->assertJsonPath('data.session.status', 'RUNNING');
+        $this->withHeader('Idempotency-Key', 'solo-on-demand-start')
+            ->postJson('/api/v1/game-sessions/'.$sessionId.'/on-demand-start')
+            ->assertOk()->assertJsonPath('data.session.status', 'RUNNING');
+        $this->assertSame(1, GameSession::where('game_id', $game->id)->where('on_demand_team_id', $team->id)->count());
+        $this->assertSame(1, $dependencies->bootstrapCalls);
+    }
+
+    public function test_on_demand_sessions_are_team_scoped_and_only_captains_can_start(): void
+    {
+        $this->adapters();
+        [, $game] = $this->sessionFixture(false);
+        $game->forceFill(['start_mode' => 'ON_DEMAND', 'min_team_members' => 1, 'max_team_members' => 4, 'min_teams' => 1])->save();
+        $first = $this->teamFixture(2);
+        $second = $this->teamFixture(1);
+
+        $this->authenticateGame($first->activeMembers()->where('user_id', '!=', $first->captain_user_id)->firstOrFail()->user);
+        $this->withHeader('Idempotency-Key', 'not-captain-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $first->public_id])->assertNotFound();
+
+        $this->authenticateGame($first->captain);
+        $firstSession = $this->withHeader('Idempotency-Key', 'first-team-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $first->public_id])->assertCreated()->json('data.id');
+        $this->authenticateGame($second->captain);
+        $secondSession = $this->withHeader('Idempotency-Key', 'second-team-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $second->public_id])->assertCreated()->json('data.id');
+        $this->assertNotSame($firstSession, $secondSession);
+
+        $member = $first->activeMembers()->where('user_id', '!=', $first->captain_user_id)->firstOrFail()->user;
+        $this->authenticateGame($member);
+        $this->withHeader('Idempotency-Key', 'not-captain-start')
+            ->postJson('/api/v1/game-sessions/'.$firstSession.'/on-demand-start')->assertNotFound();
+    }
+
+    public function test_on_demand_start_fails_closed_when_pricing_is_not_ready(): void
+    {
+        $dependencies = $this->adapters();
+        $dependencies->pricing = false;
+        [, $game] = $this->sessionFixture(false);
+        $game->forceFill(['start_mode' => 'ON_DEMAND', 'min_team_members' => 1, 'max_team_members' => 1, 'min_teams' => 1])->save();
+        $team = $this->teamFixture(1);
+        $this->authenticateGame($team->captain);
+        $this->withHeader('Idempotency-Key', 'paid-on-demand-create')
+            ->postJson('/api/v1/games/'.$game->public_id.'/on-demand-sessions', ['team_id' => $team->public_id])
+            ->assertConflict()->assertJsonPath('error.code', 'SESSION_BILLING_NOT_READY');
+        $this->assertSame(0, GameSession::where('game_id', $game->id)->whereNotNull('on_demand_team_id')->count());
+    }
+
+    public function test_game_rule_updates_refresh_unstarted_session_snapshots_and_api_without_changing_started_sessions(): void
+    {
+        $this->adapters();
+        [$admin, $game, $registration] = $this->sessionFixture();
+        $running = app(SessionService::class)->execute($admin, 'create', ['game_id' => $game->public_id]);
+        $running = GameSession::where('public_id', $running['id'])->sole();
+        $running->forceFill(['status' => 'RUNNING', 'started_at' => now()])->save();
+        $running->forceFill(['game_rules' => ['min_team_members' => 4, 'max_team_members' => 8]])->save();
+        $finished = app(SessionService::class)->execute($admin, 'create', ['game_id' => $game->public_id]);
+        $finished = GameSession::where('public_id', $finished['id'])->sole();
+        $finished->forceFill(['status' => 'FINISHED', 'started_at' => now(), 'finished_at' => now()])->save();
+        $finished->forceFill(['game_rules' => ['min_team_members' => 4, 'max_team_members' => 8]])->save();
+
+        $this->authenticateGame($admin);
+        $updated = $this->patchJson('/api/v1/games/'.$game->public_id, ['min_team_members' => 1]);
+        $this->assertSame(200, $updated->status(), $updated->getContent());
+        $updated->assertJsonPath('data.min_team_members', 1);
+
+        $this->assertSame(1, GameSession::whereKey($registration->id)->firstOrFail()->game_rules['min_team_members']);
+        $this->assertSame(4, GameSession::whereKey($running->id)->firstOrFail()->game_rules['min_team_members']);
+        $this->assertSame(4, GameSession::whereKey($finished->id)->firstOrFail()->game_rules['min_team_members']);
+        $this->getJson('/api/v1/game-sessions/'.$registration->public_id)
+            ->assertOk()->assertJsonPath('data.game_rules.min_team_members', 1);
+        $this->getJson('/api/v1/game-sessions/'.$running->public_id)
+            ->assertOk()->assertJsonPath('data.game_rules.min_team_members', 4);
+        $this->getJson('/api/v1/game-sessions/'.$finished->public_id)
+            ->assertOk()->assertJsonPath('data.game_rules.min_team_members', 4);
+    }
+
+    public function test_captain_can_register_a_solo_team_after_game_minimum_changes_to_one(): void
+    {
+        $this->adapters();
+        [$admin, $game, $session] = $this->sessionFixture();
+        $this->authenticateGame($admin);
+        $updated = $this->patchJson('/api/v1/games/'.$game->public_id, ['min_team_members' => 1, 'max_team_members' => 1]);
+        $this->assertSame(200, $updated->status(), $updated->getContent());
+        $updated->assertJsonPath('data.min_team_members', 1)->assertJsonPath('data.max_team_members', 1);
+
+        $team = $this->teamFixture(1);
+        $this->authenticateGame($team->captain);
+        $this->postJson('/api/v1/game-sessions/'.$session->public_id.'/register-team', ['team_id' => $team->public_id])
+            ->assertOk()->assertJsonPath('data.game_rules.min_team_members', 1)->assertJsonCount(1, 'data.teams.0.players');
+    }
 
     public function test_authenticated_api_drives_session_creation_registration_ready_start_and_timeline(): void
     {
@@ -111,7 +222,7 @@ class GameSessionApiTest extends TestCase
         $this->postJson($url.'/ready', ['ready' => true])->assertConflict()->assertJsonPath('error.code', 'DEVICE_NOT_BOUND');
         $foreign = UserDevice::factory()->create();
         $this->postJson($url.'/bind-device', ['device_id' => $foreign->public_id])->assertConflict();
-        $this->postJson($url.'/bind-device', ['device_id' => $device->public_id])->assertOk();
+        $this->postJson($url.'/bind-device', ['device_id' => $device->device_uuid])->assertOk();
         $this->postJson($url.'/ready', ['ready' => true])->assertOk();
         $this->postJson($url.'/ready', ['ready' => true])->assertOk();
         $this->assertDatabaseCount('session_ready_events', 1);

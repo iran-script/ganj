@@ -21,7 +21,7 @@ class GameSessionPolicy
     {
         if ($this->organizations->isSuperAdmin($actor)
             && $this->organizations->membership($actor, $session->organization)?->role !== 'ORGANIZATION_ADMIN') {
-            return in_array($action, ['start', 'pause', 'resume', 'rebindDevice'], true);
+            return in_array($action, ['start', 'pause', 'resume', 'rebindDevice', 'openRegistration', 'closeRegistration'], true);
         }
 
         return $this->scope->operator($actor, $session);

@@ -15,13 +15,14 @@ class GameRoomApiTest extends TestCase
 
     public function test_captain_can_create_room_and_retry_with_same_idempotency_key(): void
     {
-        $game = Game::factory()->create();
+        $game = Game::factory()->create(['min_team_members' => 1, 'max_team_members' => 12]);
         $team = $this->eligibleTeam();
         $this->authenticateGame($team->captain);
 
         $payload = ['name' => 'تیم‌های شهر', 'team_id' => $team->public_id];
         $this->postJson('/api/v1/games/'.$game->public_id.'/rooms', $payload, ['Idempotency-Key' => 'room-create-001'])
-            ->assertCreated()->assertJsonPath('data.status', 'OPEN')->assertJsonPath('data.team_count', 1);
+            ->assertCreated()->assertJsonPath('data.status', 'OPEN')->assertJsonPath('data.team_count', 1)
+            ->assertJsonPath('data.min_team_members', 1)->assertJsonPath('data.max_team_members', 12);
         $roomId = $this->getJson('/api/v1/games/'.$game->public_id.'/rooms')->assertOk()->json('data.0.id');
 
         $this->postJson('/api/v1/games/'.$game->public_id.'/rooms', $payload, ['Idempotency-Key' => 'room-create-001'])

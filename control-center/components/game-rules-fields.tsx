@@ -7,17 +7,17 @@ export type GameRulesValues = {
   max_teams: number;
   require_device_binding: boolean;
   require_player_readiness: boolean;
-  start_mode: 'MANUAL' | 'SCHEDULED';
+  start_mode: 'MANUAL' | 'SCHEDULED' | 'ON_DEMAND';
 };
 
 export const defaultGameRules: GameRulesValues = {
-  min_team_members: 4,
+  min_team_members: 1,
   max_team_members: 8,
   min_teams: 1,
   max_teams: 5,
   require_device_binding: true,
   require_player_readiness: true,
-  start_mode: 'MANUAL',
+  start_mode: 'ON_DEMAND',
 };
 
 type NumberField = 'min_team_members' | 'max_team_members' | 'min_teams' | 'max_teams';
@@ -101,6 +101,7 @@ export function GameRulesFields({ values, errors = {}, onNumberChange, onBoolean
         >
           <option value="MANUAL">شروع دستی توسط مدیر بازی</option>
           <option value="SCHEDULED">شروع زمان‌بندی‌شده</option>
+          <option value="ON_DEMAND">شروع توسط کاپیتان، نشست مستقل تیم</option>
         </select>
       </label>
     </div>

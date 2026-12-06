@@ -29,6 +29,6 @@ it('submits a single-player game with configurable entry rules', async () => {
   await waitFor(() => expect(gameApi.create).toHaveBeenCalledWith(expect.objectContaining({
     name: 'Verification', pricing: { mode: 'FREE', amount: 0, currency: 'IRR' }, reason: expect.any(String),
     min_team_members: 1, max_team_members: 1, min_teams: 1, max_teams: 1,
-    require_device_binding: false, require_player_readiness: false, start_mode: 'MANUAL',
+    require_device_binding: false, require_player_readiness: false, start_mode: 'ON_DEMAND',
   })));
 });

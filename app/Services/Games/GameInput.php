@@ -18,7 +18,7 @@ class GameInput
             $game[$field] = match ($field) {
                 'min_team_members', 'max_team_members', 'min_teams', 'max_teams' => ['sometimes', 'integer', 'min:1', 'max:32767'],
                 'require_device_binding', 'require_player_readiness' => ['sometimes', 'boolean'],
-                'start_mode' => ['sometimes', 'in:MANUAL,SCHEDULED'],
+                'start_mode' => ['sometimes', 'in:MANUAL,SCHEDULED,ON_DEMAND'],
             };
         }
         $session = ['timezone' => ['sometimes', 'timezone'], 'registration_opens_at' => ['sometimes', 'nullable', 'date'], 'registration_closes_at' => ['sometimes', 'nullable', 'date'], 'scheduled_start_at' => ['sometimes', 'nullable', 'date']];
@@ -51,6 +51,8 @@ class GameInput
             'gameCreate' => ['organization_id' => ['required', 'uuid']] + $game + ['reason' => $reason],
             'gameUpdate' => $game + ['reason' => $reason],
             'sessionCreate' => ['game_id' => ['required', 'uuid']] + $session + ['reason' => $reason],
+            'onDemandCreate' => ['team_id' => ['required', 'uuid']],
+            'onDemandStart' => [],
             'sessionUpdate' => $session + ['reason' => $reason],
             'registerTeam' => ['team_id' => ['required', 'uuid'], 'reason' => $reason],
             'bindDevice','rebindDevice' => ['device_id' => ['required', 'uuid'], 'user_id' => ['sometimes', 'uuid'], 'reason' => $reason],

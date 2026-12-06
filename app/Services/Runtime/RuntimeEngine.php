@@ -16,6 +16,7 @@ use App\Models\UserDevice;
 use App\Services\Audit\AuditService;
 use App\Services\Games\GameEvents;
 use App\Services\Games\GameScope;
+use App\Services\Games\SessionService;
 use App\Services\Scenarios\AuthoringNodeCatalog;
 use App\Services\Scoring\ScoringService;
 use Illuminate\Support\Collection;
@@ -49,7 +50,7 @@ class RuntimeEngine
                 $query->whereHas('registration.team', fn ($q) => $q->where('public_id', $teamId));
             }
             if ($self) {
-                $this->device($actor, $player, $device, false);
+                $this->device($actor, $session, $player, $device, false);
             }
             $instances = $query->get();
             if ($instances->isEmpty()) {
@@ -91,7 +92,7 @@ class RuntimeEngine
             } elseif (! $player || ! in_array($player->participation_status, ['ACTIVE', 'DISCONNECTED', 'FINISHED'], true)) {
                 throw $this->notFound();
             } else {
-                $this->device($actor, $player, $device, true);
+                $this->device($actor, $session, $player, $device, true);
             }
             $request = $this->canonical(['actor' => $actor->public_id, 'device' => $device?->public_id, 'type' => $type, 'target' => $target, 'input' => $input]);
             $hash = hash('sha256', json_encode($request, JSON_THROW_ON_ERROR));
@@ -323,6 +324,13 @@ class RuntimeEngine
             if ($actor) {
                 app(GameEvents::class)->record('session_team.finished.v1', $actor, $instance->session, ['team_id' => $instance->registration->team->public_id]);
             }
+            $session = $instance->session;
+            if ($session->on_demand_team_id !== null) {
+                $finishActor = $actor ?? $player?->user ?? $instance->registration->team->captain;
+                if ($finishActor) {
+                    app(SessionService::class)->finishOnDemand($session, $finishActor);
+                }
+            }
             $player?->refresh();
         }
     }
@@ -388,14 +396,15 @@ class RuntimeEngine
         }
     }
 
-    private function device(User $actor, GameSessionPlayer $player, ?UserDevice $device, bool $lock): void
+    private function device(User $actor, GameSession $session, GameSessionPlayer $player, ?UserDevice $device, bool $lock): void
     {
         $query = UserDevice::whereKey($device?->id)->where('user_id', $actor->id)->whereNull('revoked_at');
         if ($lock) {
             $query->lockForUpdate();
         }
         $bound = $query->first();
-        if (! $bound || $player->active_device_id !== $bound->id || $player->roster_frozen_at === null) {
+        if (! $bound || ($session->gameRules()['require_device_binding'] && $player->active_device_id !== $bound->id)
+            || $player->roster_frozen_at === null) {
             throw new ApiException('DEVICE_NOT_BOUND', 'Use the active Device bound to the frozen roster.', [], 409);
         }
     }

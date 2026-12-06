@@ -35,6 +35,8 @@ Map<String, dynamic> roomJson(
       'name': 'North room',
       'status': status,
       'session_status': 'REGISTRATION',
+      'min_team_members': 4,
+      'max_team_members': 8,
       'capacity': 5,
       'team_count': teams,
       'teams': teamData,
@@ -105,7 +107,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: RoomListPage(
         auth: auth,
-        game: {'id': '77b30ca7-b55e-40c2-a0a7-21e078b80d4f', 'name': 'بازی'},
+        game: {
+          'id': '77b30ca7-b55e-40c2-a0a7-21e078b80d4f',
+          'name': 'بازی',
+          'min_team_members': 4,
+          'max_team_members': 8,
+        },
       ),
     ));
     await tester.pumpAndSettle();
@@ -195,7 +202,12 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: RoomListPage(
         auth: auth,
-        game: {'id': '77b30ca7-b55e-40c2-a0a7-21e078b80d4f', 'name': 'بازی'},
+        game: {
+          'id': '77b30ca7-b55e-40c2-a0a7-21e078b80d4f',
+          'name': 'بازی',
+          'min_team_members': 4,
+          'max_team_members': 8,
+        },
       ),
     ));
     await tester.pumpAndSettle();

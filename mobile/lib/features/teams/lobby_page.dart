@@ -247,12 +247,12 @@ class _LobbyPageState extends State<LobbyPage> with WidgetsBindingObserver {
         .where((team) =>
             team.captainUserId == userId &&
             team.status == 'ACTIVE' &&
+            session.gameRules['min_team_members'] is num &&
+            session.gameRules['max_team_members'] is num &&
             team.members.length >=
-                ((session.gameRules['min_team_members'] as num?)?.toInt() ??
-                    4) &&
+                (session.gameRules['min_team_members'] as num).toInt() &&
             team.members.length <=
-                ((session.gameRules['max_team_members'] as num?)?.toInt() ??
-                    8) &&
+                (session.gameRules['max_team_members'] as num).toInt() &&
             !session.teams.any((entry) =>
                 entry.teamId == team.id &&
                 !['REMOVED', 'DISQUALIFIED'].contains(entry.status)))

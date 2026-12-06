@@ -17,7 +17,7 @@ export type CreateGameInput = {
   max_teams?: number;
   require_device_binding?: boolean;
   require_player_readiness?: boolean;
-  start_mode?: 'MANUAL' | 'SCHEDULED';
+  start_mode?: 'MANUAL' | 'SCHEDULED' | 'ON_DEMAND';
   reason: string;
 };
 

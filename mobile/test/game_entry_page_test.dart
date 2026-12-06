@@ -70,7 +70,16 @@ Map<String, dynamic> _session({
       'game_id': 'game-1',
       'status': status,
       'scheduled_start_at': scheduledStartAt,
-      'game_rules': rules ?? const {},
+      'game_rules': rules ??
+          const {
+            'min_team_members': 4,
+            'max_team_members': 8,
+            'min_teams': 1,
+            'max_teams': 5,
+            'require_device_binding': true,
+            'require_player_readiness': true,
+            'start_mode': 'MANUAL',
+          },
       'teams': teams,
     };
 
@@ -85,6 +94,71 @@ Widget _host(Widget child) => MaterialApp(
     );
 
 void main() {
+  testWidgets('on-demand captain creates and starts a solo team session', (tester) async {
+    final requests = <String>[];
+    var sessionExists = false;
+    final rules = <String, dynamic>{
+      'min_team_members': 1,
+      'max_team_members': 1,
+      'min_teams': 1,
+      'max_teams': 5,
+      'require_device_binding': true,
+      'require_player_readiness': true,
+      'start_mode': 'ON_DEMAND',
+    };
+    Map<String, dynamic> state({String status = 'REGISTRATION'}) => _session(
+          status: status,
+          rules: rules,
+          teams: sessionExists
+              ? [
+                  {
+                    'team_id': _teamId,
+                    'name': 'solo',
+                    'status': 'READY',
+                    'players': [
+                      {
+                        'user': {'id': _userId},
+                        'status': 'READY',
+                        'device_bound': true,
+                      },
+                    ],
+                  },
+                ]
+              : const [],
+        );
+    final api = ApiClient(
+      store: _Store(),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path.endsWith('/game-sessions')) return _response(sessionExists ? [state()] : []);
+        if (request.url.path.endsWith('/teams')) return _response([_team(memberCount: 1, eligible: true)]);
+        if (request.url.path.endsWith('/on-demand-sessions')) {
+          sessionExists = true;
+          return _response(state());
+        }
+        if (request.url.path.endsWith('/on-demand-start')) return _response(state());
+        throw StateError('Unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+    final auth = _auth(api);
+    await tester.pumpWidget(_host(GameEntryPage(
+      auth: auth,
+      game: const {'id': 'game-1', 'name': 'game', 'start_mode': 'ON_DEMAND', 'min_team_members': 1, 'max_team_members': 1},
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('ورود و شروع بازی'), findsOneWidget);
+
+    await tester.tap(find.text('ورود و شروع بازی'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('/api/v1/games/game-1/on-demand-sessions'));
+    expect(find.text('شروع بازی برای تیم من'), findsOneWidget);
+
+    await tester.tap(find.text('شروع بازی برای تیم من'));
+    await tester.pumpAndSettle();
+    expect(requests, contains('/api/v1/game-sessions/session-1/on-demand-start'));
+    auth.dispose();
+  });
+
   testWidgets('captain sees one simple team entry action', (tester) async {
     final api = ApiClient(
       store: _Store(),
@@ -248,6 +322,64 @@ void main() {
         isNot(contains('/api/v1/game-sessions/$_sessionId/bind-device')));
     expect(
         requests, isNot(contains('/api/v1/game-sessions/$_sessionId/ready')));
+    auth.dispose();
+  });
+
+  testWidgets(
+      'fresh session rules override stale game card rules for solo entry',
+      (tester) async {
+    final requests = <String>[];
+    final api = ApiClient(
+      store: _Store(),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        if (request.url.path.endsWith('/game-sessions')) {
+          return _response([
+            _session(rules: const {
+              'min_team_members': 1,
+              'max_team_members': 1,
+              'min_teams': 1,
+              'max_teams': 1,
+              'require_device_binding': false,
+              'require_player_readiness': false,
+              'start_mode': 'MANUAL',
+            })
+          ]);
+        }
+        if (request.url.path.endsWith('/teams')) {
+          return _response([_team(memberCount: 1, eligible: false)]);
+        }
+        if (request.url.path.endsWith('/register-team')) {
+          return _response(_session(rules: const {
+            'min_team_members': 1,
+            'max_team_members': 1,
+            'min_teams': 1,
+            'max_teams': 1,
+            'require_device_binding': false,
+            'require_player_readiness': false,
+            'start_mode': 'MANUAL',
+          }));
+        }
+        throw StateError('Unexpected ${request.method} ${request.url.path}');
+      }),
+    );
+    final auth = _auth(api);
+    await tester.pumpWidget(_host(GameEntryPage(
+      auth: auth,
+      game: const {
+        'id': 'game-1',
+        'name': 'game',
+        'min_team_members': 4,
+        'max_team_members': 8,
+      },
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FilledButton), findsOneWidget);
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(
+        requests, contains('/api/v1/game-sessions/$_sessionId/register-team'));
     auth.dispose();
   });
 

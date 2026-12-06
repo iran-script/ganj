@@ -130,6 +130,7 @@ Route::prefix('v1')->group(function (): void {
         Route::patch('/games/{game_id}', [GameController::class, 'update'])->name('games.update');
         Route::post('/games/{game_id}/archive', [GameController::class, 'archive'])->name('games.archive');
         Route::get('/game-sessions', [GameSessionController::class, 'index'])->name('sessions.index');
+        Route::post('/games/{game_id}/on-demand-sessions', [GameSessionController::class, 'createOnDemand'])->whereUuid('game_id')->name('sessions.on-demand.create');
         Route::post('/game-sessions', [GameSessionController::class, 'create'])->name('sessions.create');
         Route::get('/game-sessions/{session_id}', [GameSessionController::class, 'show'])->name('sessions.show');
         Route::patch('/game-sessions/{session_id}', [GameSessionController::class, 'update'])->name('sessions.update');
@@ -137,6 +138,7 @@ Route::prefix('v1')->group(function (): void {
         foreach (['open-registration' => 'openRegistration', 'close-registration' => 'closeRegistration', 'register-team' => 'registerTeam', 'bind-device' => 'bindDevice', 'rebind-device' => 'rebindDevice', 'ready' => 'ready', 'start' => 'start', 'pause' => 'pause', 'resume' => 'resume', 'finish' => 'finish', 'cancel' => 'cancel'] as $path => $action) {
             Route::post('/game-sessions/{session_id}/'.$path, [GameSessionController::class, $action])->name('sessions.'.$action);
         }
+        Route::post('/game-sessions/{session_id}/on-demand-start', [GameSessionController::class, 'startOnDemand'])->whereUuid('session_id')->name('sessions.startOnDemand');
         Route::get('/game-sessions/{session_id}/state', [GameSessionController::class, 'state'])->name('sessions.state');
         Route::get('/game-sessions/{session_id}/timeline', [GameSessionController::class, 'timeline'])->name('sessions.timeline');
         Route::get('/game-sessions/{session_id}/control-room', [GameMasterController::class, 'controlRoom'])->name('gamemaster.control-room');

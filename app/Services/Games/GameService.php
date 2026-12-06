@@ -88,6 +88,9 @@ class GameService
                     $values['scenario_version_id'] = $this->configuration->publishedVersion((int) $version?->id, $game->organization_id)->id;
                 }
                 $game->forceFill($values)->save();
+                if (array_intersect(GameRules::FIELDS, array_keys($values)) !== []) {
+                    GameRules::syncUnstartedSessions($game);
+                }
                 $this->events->record($action === 'create' ? 'game.created.v1' : 'game.updated.v1', $actor, $game, reason: $input['reason'] ?? null);
                 if ($game->status === 'ACTIVE' && $oldStatus !== 'ACTIVE') {
                     $this->events->record('game.activated.v1', $actor, $game);

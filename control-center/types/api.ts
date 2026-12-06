@@ -41,7 +41,7 @@ export type Game = {
   max_teams?: number;
   require_device_binding?: boolean;
   require_player_readiness?: boolean;
-  start_mode?: 'MANUAL' | 'SCHEDULED';
+  start_mode?: 'MANUAL' | 'SCHEDULED' | 'ON_DEMAND';
   scenario_version_id?: string | null;
   scenario?: { id: string; title?: string; status?: string; version_no?: number; version_id?: string } | null;
   city?: string | null;

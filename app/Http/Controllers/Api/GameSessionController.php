@@ -60,6 +60,19 @@ class GameSessionController extends Controller
         return $this->mutate($request, 'create', null, status: 201);
     }
 
+    public function createOnDemand(GameRequest $request, string $game_id): JsonResponse
+    {
+        $input = $request->validated();
+        $device = app(DeviceResolver::class)->fromRequest($request);
+        if ($device->id !== $request->user()->currentAccessToken()->user_device_id) {
+            throw new ApiException('DEVICE_NOT_BOUND', 'Use the device bound to this login.', [], 409);
+        }
+        $result = $this->service->createOnDemand($request->user(), $game_id, $input,
+            $request->header('Idempotency-Key', ''), $device);
+
+        return response()->json(['data' => $result], 201)->header('Cache-Control', 'no-store');
+    }
+
     public function update(GameRequest $request, string $session_id): JsonResponse
     {
         return $this->mutate($request, 'update', $session_id);
@@ -105,6 +118,11 @@ class GameSessionController extends Controller
         return $this->mutate($request, 'start', $session_id);
     }
 
+    public function startOnDemand(GameRequest $request, string $session_id): JsonResponse
+    {
+        return $this->mutate($request, 'startOnDemand', $session_id);
+    }
+
     public function pause(GameRequest $request, string $session_id): JsonResponse
     {
         return $this->mutate($request, 'pause', $session_id);
@@ -128,7 +146,7 @@ class GameSessionController extends Controller
     private function mutate(GameRequest $request, string $action, ?string $id, ?string $target = null, int $status = 200): JsonResponse
     {
         $device = null;
-        if ($action === 'ready') {
+        if (in_array($action, ['ready', 'startOnDemand'], true)) {
             $device = app(DeviceResolver::class)->fromRequest($request);
             if ($device->id !== $request->user()->currentAccessToken()->user_device_id) {
                 throw new ApiException('DEVICE_NOT_BOUND', 'Use the bound Device token.', [], 409);

@@ -72,6 +72,11 @@ class GameJourneyApiTest extends TestCase
             'slug' => 'api-journey',
             'default_timezone' => 'UTC',
             'status' => 'ACTIVE',
+            'start_mode' => 'ON_DEMAND',
+            'min_team_members' => 1,
+            'max_team_members' => 1,
+            'min_teams' => 1,
+            'max_teams' => 5,
             'pricing' => ['mode' => 'FREE', 'amount' => 0, 'currency' => 'IRR'],
             'scenario_version_id' => $version->public_id,
             'reason' => 'Exercise the implemented gameplay APIs',
@@ -89,35 +94,21 @@ class GameJourneyApiTest extends TestCase
         $this->app->bind(RuntimeBootstrap::class, RuntimeInitializer::class);
 
         $players = [];
-        for ($index = 1; $index <= 4; $index++) {
+        for ($index = 1; $index <= 1; $index++) {
             $players[] = $this->registerPlayer((string) Str::uuid(), 'journey-player-'.$index.'@example.test');
         }
 
         $captain = $players[0];
         $this->asIdentity($captain['token'], $captain['device_uuid']);
         $teamId = $this->postJson('/api/v1/teams', ['name' => 'Journey Team'])->assertCreated()->json('data.id');
-        $inviteCode = $this->postJson('/api/v1/teams/'.$teamId.'/invites', ['max_uses' => 3])->assertCreated()->json('data.invite_code');
-        foreach (array_slice($players, 1) as $player) {
-            $this->asIdentity($player['token'], $player['device_uuid']);
-            $this->postJson('/api/v1/teams/join', ['invite_code' => $inviteCode])->assertOk();
-        }
-
-        $this->authenticateGame($admin);
-        $sessionId = $this->postJson('/api/v1/game-sessions', ['game_id' => $game['id'], 'timezone' => 'UTC'])
-            ->assertCreated()->json('data.id');
-        $session = GameSession::where('public_id', $sessionId)->sole();
-        $this->postJson('/api/v1/game-sessions/'.$sessionId.'/open-registration')->assertOk();
         $this->asIdentity($captain['token'], $captain['device_uuid']);
-        $this->postJson('/api/v1/game-sessions/'.$sessionId.'/register-team', ['team_id' => $teamId])->assertOk();
-
-        foreach ($players as $player) {
-            $this->asIdentity($player['token'], $player['device_uuid']);
-            $this->postJson('/api/v1/game-sessions/'.$sessionId.'/bind-device', ['device_id' => $player['device']['id']])->assertOk();
-            $this->postJson('/api/v1/game-sessions/'.$sessionId.'/ready', ['ready' => true])->assertOk();
-        }
-        $this->authenticateGame($admin);
-        $this->postJson('/api/v1/game-sessions/'.$sessionId.'/close-registration')->assertOk();
-        $this->withHeader('Idempotency-Key', 'journey-start')->postJson('/api/v1/game-sessions/'.$sessionId.'/start')->assertOk();
+        $sessionId = $this->withHeader('Idempotency-Key', 'journey-on-demand-create')
+            ->postJson('/api/v1/games/'.$game['id'].'/on-demand-sessions', ['team_id' => $teamId])
+            ->assertCreated()->assertJsonPath('data.status', 'REGISTRATION')->json('data.id');
+        $session = GameSession::where('public_id', $sessionId)->sole();
+        $this->withHeader('Idempotency-Key', 'journey-start')
+            ->postJson('/api/v1/game-sessions/'.$sessionId.'/on-demand-start')
+            ->assertOk()->assertJsonPath('data.session.status', 'RUNNING');
 
         $instance = TeamScenarioInstance::where('game_session_id', $session->id)->sole();
         $nodes = TeamNodeInstance::with('node')->where('team_scenario_instance_id', $instance->id)
@@ -152,9 +143,7 @@ class GameJourneyApiTest extends TestCase
         $this->withHeader('Idempotency-Key', 'journey-finish-start')->postJson('/api/v1/runtime/nodes/'.$nodes['finish']->public_id.'/start')->assertOk();
         $this->withHeader('Idempotency-Key', 'journey-finish-complete')->postJson('/api/v1/runtime/nodes/'.$nodes['finish']->public_id.'/complete', ['acknowledged' => true])->assertOk()->assertJsonPath('data.complete', true);
         $this->assertSame('COMPLETED', $instance->fresh()->status);
-        $this->authenticateGame($admin);
         $this->assertSame(500, (int) $this->getJson('/api/v1/game-sessions/'.$sessionId.'/teams/'.$teamId.'/score')->assertOk()->json('data.score'));
-        $this->withHeader('Idempotency-Key', 'journey-session-finish')->postJson('/api/v1/game-sessions/'.$sessionId.'/finish', ['reason' => 'Journey completed'])->assertOk();
         $leaderboard = $this->getJson('/api/v1/game-sessions/'.$sessionId.'/leaderboard')->assertOk();
         $this->assertSame($teamId, $leaderboard->json('data.rankings.0.team_id'));
         $this->assertSame(500, (int) $leaderboard->json('data.rankings.0.score'));

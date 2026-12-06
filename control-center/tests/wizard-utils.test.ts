@@ -15,10 +15,9 @@ describe('wizard frontend logic', () => {
     expect(hasPublishedScenarioVersion(['DRAFT'])).toBe(false);
   });
 
-  it('keeps team eligibility visible as the 4–8 member rule', () => {
-    expect(isTeamEligible(4)).toBe(true);
-    expect(isTeamEligible(8)).toBe(true);
-    expect(isTeamEligible(3)).toBe(false);
-    expect(isTeamEligible(9)).toBe(false);
+  it('uses the game configured member range, including solo games', () => {
+    expect(isTeamEligible(1, 1, 1)).toBe(true);
+    expect(isTeamEligible(4, 4, 8)).toBe(true);
+    expect(isTeamEligible(9, 4, 8)).toBe(false);
   });
 });

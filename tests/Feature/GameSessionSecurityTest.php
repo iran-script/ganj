@@ -61,6 +61,29 @@ class GameSessionSecurityTest extends TestCase
         $this->assertDatabaseHas('audit_events', ['action' => 'game_session.cancelled.v1', 'actor_id' => $super->id, 'reason' => 'Emergency resolution']);
     }
 
+    public function test_superadmin_may_open_and_close_registration_only_with_audited_reasons(): void
+    {
+        $this->adapters();
+        [, , $session] = $this->sessionFixture(false);
+        $super = User::factory()->create();
+        RoleAssignment::factory()->create(['user_id' => $super->id]);
+        $this->authenticateGame($super);
+        $url = '/api/v1/game-sessions/'.$session->public_id;
+
+        $this->postJson($url.'/open-registration')->assertUnprocessable();
+        $this->postJson($url.'/open-registration', ['reason' => 'Prepare registration'])->assertOk();
+        $team = $this->teamFixture();
+        $this->authenticateGame($team->captain);
+        $this->postJson($url.'/register-team', ['team_id' => $team->public_id])->assertOk();
+        $this->authenticateGame($super);
+        $this->postJson($url.'/close-registration')->assertUnprocessable();
+        $this->postJson($url.'/close-registration', ['reason' => 'Registration window closed'])
+            ->assertOk()->assertJsonPath('data.status', 'READY');
+
+        $this->assertDatabaseHas('audit_events', ['action' => 'game_session.registration_opened.v1', 'actor_id' => $super->id, 'reason' => 'Prepare registration']);
+        $this->assertDatabaseHas('audit_events', ['action' => 'game_session.registration_closed.v1', 'actor_id' => $super->id, 'reason' => 'Registration window closed']);
+    }
+
     public function test_unassigned_emergency_capability_is_not_implied_by_gamemaster_assignment(): void
     {
         $this->adapters();

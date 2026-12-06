@@ -46,7 +46,7 @@ describe('game detail management', () => {
     await user.click(screen.getByRole('button', { name: 'ذخیره تغییرات' }));
     await waitFor(() => expect(gameApi.update).toHaveBeenCalledWith('game-1', expect.objectContaining({
       name: 'بازی ویرایش‌شده', min_team_members: 1, max_team_members: 1, min_teams: 1, max_teams: 1,
-      require_device_binding: false, require_player_readiness: false, start_mode: 'MANUAL', reason: expect.any(String),
+      require_device_binding: false, require_player_readiness: false, start_mode: 'ON_DEMAND', reason: expect.any(String),
     })));
     expect(await screen.findByText('جلسه صبح')).toBeInTheDocument();
   });

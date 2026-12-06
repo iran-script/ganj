@@ -30,6 +30,9 @@ class DeviceResolver
             throw new ApiException('AUTHENTICATION_REQUIRED', 'Authentication is required.', [], 401);
         }
         $device = $this->resolve($request->user(), $request->header('X-Device-Id'));
+        if ($request->user()->currentAccessToken()?->user_device_id !== $device->id) {
+            throw new ApiException('DEVICE_NOT_BOUND', 'Use the device bound to this login.', [], 409);
+        }
         $request->attributes->set('identity_device', $device);
 
         return $device;

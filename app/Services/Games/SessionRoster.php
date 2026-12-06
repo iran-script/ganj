@@ -40,6 +40,12 @@ class SessionRoster
             throw new ApiException('SESSION_NOT_OPEN', 'Registration is not open.', [], 409);
         }
         $team = $this->team($actor, $session, $input['team_id'], $input);
+        if ($session->on_demand_team_id !== null && $session->on_demand_team_id !== $team->id) {
+            throw new ApiException('ACTION_NOT_ALLOWED', 'An independent Session accepts only its owning Team.', [], 409);
+        }
+        if ($session->on_demand_team_id !== null && $session->teams()->whereNotIn('status', ['REMOVED', 'DISQUALIFIED'])->exists()) {
+            throw new ApiException('CONFLICT', 'The independent Team is already registered in this Session.', [], 409);
+        }
         if ($session->teams()->where('team_id', $team->id)->exists()) {
             throw new ApiException('CONFLICT', 'Team already has a registration in this Session.', [], 409);
         }
@@ -124,8 +130,8 @@ class SessionRoster
                 }
                 $device = $player->active_device_id ? UserDevice::whereKey($player->active_device_id)->lockForUpdate()->first() : null;
                 $valid = $device && $device->user_id === $player->user_id && $device->revoked_at === null;
-                if ($requireReady && $player->participation_status === 'READY' && $rules['require_device_binding'] && ! $valid) {
-                    throw new ApiException('SESSION_NOT_READY', 'A READY Player no longer has a valid Device.', [], 409);
+                if ($requireReady && $rules['require_device_binding'] && ! $valid) {
+                    throw new ApiException('SESSION_NOT_READY', 'A Player needs an active bound Device before Start.', [], 409);
                 }
                 if ($player->participation_status === 'READY' && (! $rules['require_device_binding'] || $valid)) {
                     $ready++;

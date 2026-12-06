@@ -206,6 +206,24 @@ class LobbyRepository {
         idempotencyKey: key,
       ));
 
+  Future<LobbySession> createOnDemandSession(
+          String gameId, String teamId, String key) async =>
+      LobbySession.fromJson(await api.post(
+        '/games/$gameId/on-demand-sessions',
+        body: {'team_id': teamId},
+        idempotent: true,
+        idempotencyKey: key,
+        device: true,
+      ));
+
+  Future<LobbySession> startOnDemandSession(String sessionId, String key) async =>
+      LobbySession.fromJson(await api.post(
+        '/game-sessions/$sessionId/on-demand-start',
+        idempotent: true,
+        idempotencyKey: key,
+        device: true,
+      ));
+
   Future<void> bindDevice(String sessionId) async {
     await api.post('/game-sessions/$sessionId/bind-device',
         body: {'device_id': await api.deviceId()});

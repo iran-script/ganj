@@ -170,7 +170,7 @@ class GameRoomService
 
     private function profile(GameRoom $room, User $actor): array
     {
-        $memberships = $room->teams->map(function (GameRoomTeam $membership) use ($actor): array {
+        $memberships = $room->teams->map(function (GameRoomTeam $membership) use ($actor, $room): array {
             $team = $membership->team;
             $count = $team->activeMembers->count();
 
@@ -188,6 +188,8 @@ class GameRoomService
         return ['id' => $room->public_id, 'game_id' => $room->game->public_id, 'game_name' => $room->game->name,
             'city' => $room->game->city, 'name' => $room->name, 'status' => $status,
             'session_status' => $sessionStatus,
+            'min_team_members' => (int) $room->game->min_team_members,
+            'max_team_members' => (int) $room->game->max_team_members,
             'capacity' => $room->team_capacity, 'team_count' => $memberships->count(), 'teams' => $memberships->all(),
             'created_at' => $room->created_at?->toISOString()];
     }
