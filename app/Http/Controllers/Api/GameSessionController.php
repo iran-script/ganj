@@ -135,6 +135,21 @@ class GameSessionController extends Controller
             }
         }
 
-        return response()->json(['data' => $this->service->execute($request->user(), $action, $request->validated(), $id, $target, $request->header('Idempotency-Key'), $device)], $status)->header('Cache-Control', 'no-store');
+        $input = $request->validated();
+        // Older mobile clients send their installation UUID instead of the
+        // public device ID. Only translate the active token's own device for
+        // initial self-binding; staff rebinds retain the public-ID contract.
+        if ($action === 'bindDevice' && ($input['user_id'] ?? $request->user()->public_id) === $request->user()->public_id) {
+            $actor = $request->user();
+            $tokenDevice = $actor->devices()
+                ->whereKey($actor->currentAccessToken()->user_device_id)
+                ->whereNull('revoked_at')
+                ->first();
+            if ($tokenDevice && strtolower($input['device_id']) === strtolower($tokenDevice->device_uuid)) {
+                $input['device_id'] = $tokenDevice->public_id;
+            }
+        }
+
+        return response()->json(['data' => $this->service->execute($request->user(), $action, $input, $id, $target, $request->header('Idempotency-Key'), $device)], $status)->header('Cache-Control', 'no-store');
     }
 }
