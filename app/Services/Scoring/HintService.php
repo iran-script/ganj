@@ -42,7 +42,7 @@ class HintService
                 throw new ApiException('RESOURCE_NOT_FOUND', 'The Session participation was not found.', [], 404);
             }
             $bound = UserDevice::whereKey($device?->id)->where('user_id', $actor->id)->whereNull('revoked_at')->lockForUpdate()->first();
-            if (! $bound || $player->active_device_id !== $bound->id || $player->roster_frozen_at === null) {
+            if (! $bound || ($session->gameRules()['require_device_binding'] && $player->active_device_id !== $bound->id) || $player->roster_frozen_at === null) {
                 throw new ApiException('DEVICE_NOT_BOUND', 'The Device is not bound to this Player.', [], 403);
             }
             $reserved = $this->idempotency->reserve($key, $fingerprint);
