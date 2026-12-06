@@ -670,8 +670,10 @@ String _friendlyError(ApiError error) => switch (error.code) {
       'SESSION_NOT_OPEN' ||
       'STATE_TRANSITION_INVALID' =>
         'ثبت تیم بسته شده است. کمی بعد دوباره نگاه کن.',
-      'TEAM_NOT_ELIGIBLE' => 'تیم باید حداقل ۴ عضو فعال داشته باشد.',
-      'DEVICE_NOT_BOUND' => 'آماده‌شدن انجام نشد. دوباره روی «آماده‌ام!» بزن.',
-      'SESSION_NOT_READY' => 'هنوز همه اعضای تیم آماده نیستند.',
-      _ => error.userMessage,
+      'TEAM_NOT_ELIGIBLE' => 'تعداد یا وضعیت اعضای تیم با قوانین این بازی مطابقت ندارد.',
+      'DEVICE_NOT_BOUND' => 'دستگاه فعال این ورود با دستگاه ثبت‌شده در بازی مطابقت ندارد.',
+      'SESSION_NOT_READY' => 'شرایط شروع بازی هنوز کامل نشده است.',
+      'SESSION_BILLING_NOT_READY' => 'وضعیت مالی یا تنظیمات پذیرش این نشست تأیید نشده است. (SESSION_BILLING_NOT_READY)',
+      'SCENARIO_NOT_ASSIGNED' => 'نسخه منتشرشده سناریو برای این نشست معتبر نیست. (SCENARIO_NOT_ASSIGNED)',
+      _ => '${error.userMessage} (${RegExp(r"^[A-Z0-9_]{1,64}$").hasMatch(error.code) ? error.code : "UNKNOWN_ERROR"}${error.statusCode == null ? "" : " / ${error.statusCode}"})',
     };
