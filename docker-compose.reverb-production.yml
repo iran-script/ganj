@@ -1,0 +1,57 @@
+services:
+  app:
+    image: nexo-release-app:${NEXO_RELEASE_TAG:?NEXO_RELEASE_TAG is required}
+    environment:
+      BROADCAST_CONNECTION: reverb
+      NEXO_REALTIME_ENABLED: "true"
+      REVERB_HOST: reverb
+      REVERB_PORT: "8080"
+      REVERB_SCHEME: http
+      REDIS_CLIENT: predis
+
+  queue:
+    image: nexo-release-app:${NEXO_RELEASE_TAG:?NEXO_RELEASE_TAG is required}
+    environment:
+      BROADCAST_CONNECTION: reverb
+      NEXO_REALTIME_ENABLED: "true"
+      REVERB_HOST: reverb
+      REVERB_PORT: "8080"
+      REVERB_SCHEME: http
+      REDIS_CLIENT: predis
+
+  scheduler:
+    image: nexo-release-app:${NEXO_RELEASE_TAG:?NEXO_RELEASE_TAG is required}
+    environment:
+      BROADCAST_CONNECTION: reverb
+      NEXO_REALTIME_ENABLED: "true"
+      REVERB_HOST: reverb
+      REVERB_PORT: "8080"
+      REVERB_SCHEME: http
+      REDIS_CLIENT: predis
+
+  reverb:
+    image: nexo-release-app:${NEXO_RELEASE_TAG:?NEXO_RELEASE_TAG is required}
+    container_name: nexo-release-reverb-1
+    restart: unless-stopped
+    command: [php, artisan, reverb:start, --host=0.0.0.0, --port=8080, --no-interaction]
+    environment:
+      BROADCAST_CONNECTION: reverb
+      NEXO_REALTIME_ENABLED: "true"
+      REVERB_HOST: reverb
+      REVERB_PORT: "8080"
+      REVERB_SCHEME: http
+      REDIS_CLIENT: predis
+    networks: [nexo]
+    mem_limit: 128m
+    memswap_limit: 128m
+    healthcheck:
+      test: [CMD, php, -r, "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  nexo:
+    name: nexo_nexo
+    external: true
