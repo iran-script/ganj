@@ -26,6 +26,7 @@ class RuntimeProjection
             ->selectRaw('public_id,name,type,radius_meters,ST_AsGeoJSON(geom) AS geojson')->get()->keyBy('public_id')->all();
 
         return ['id' => $instance->public_id, 'session_id' => $instance->session->public_id, 'team_id' => $instance->registration->team->public_id,
+            'server_time' => now()->toISOString(),
             'scenario_version_id' => $instance->version->public_id, 'status' => $instance->status,
             'effective_elapsed_seconds' => $this->timers->instanceElapsed($instance),
             'started_at' => $instance->started_at?->toISOString(), 'completed_at' => $instance->completed_at?->toISOString(),

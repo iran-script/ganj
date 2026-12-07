@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'default' => env('BROADCAST_CONNECTION', 'null'),
+    'default' => env('BROADCAST_CONNECTION', env('NEXO_REALTIME_ENABLED', false) ? 'reverb' : 'null'),
     'connections' => [
         'reverb' => [
             'driver' => 'reverb',
@@ -13,6 +13,9 @@ return [
                 'port' => (int) env('REVERB_PORT', 8080),
                 'scheme' => env('REVERB_SCHEME', 'http'),
                 'useTLS' => env('REVERB_SCHEME', 'http') === 'https',
+                'curl_options' => [
+                    CURLOPT_TIMEOUT => (int) env('REVERB_HTTP_TIMEOUT', 5),
+                ],
             ],
         ],
         'null' => ['driver' => 'null'],

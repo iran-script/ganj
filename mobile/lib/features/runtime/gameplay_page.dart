@@ -9,6 +9,7 @@ import '../../core/api/api_client.dart';
 import '../../core/errors/api_error.dart';
 import '../../core/offline/offline_sync_service.dart';
 import '../../core/offline/sync_state.dart';
+import '../../core/realtime/nexo_web_socket.dart';
 import '../scoring/score_panel.dart';
 import '../hints/hints_panel.dart';
 import 'node_renderer.dart';
@@ -49,12 +50,19 @@ class _GameplayPageState extends State<GameplayPage>
   int scoreRefreshRevision = 0;
   final Map<String, String> operationKeys = {};
   Timer? poll;
+  late final NexoWebSocketService realtime;
+  StreamSubscription<NexoRealtimeMessage>? realtimeSubscription;
+  bool realtimeStarted = false;
 
   @override
   void initState() {
     super.initState();
     repository = widget.repository ?? RuntimeRepository();
     sync = widget.syncService ?? OfflineSyncService();
+    realtime = NexoWebSocketService(api: widget.api);
+    realtimeSubscription = realtime.messages.listen((_) {
+      if (mounted) refresh(refreshScore: true);
+    });
     WidgetsBinding.instance.addObserver(this);
     refresh();
     _startPolling();
@@ -63,6 +71,8 @@ class _GameplayPageState extends State<GameplayPage>
   @override
   void dispose() {
     poll?.cancel();
+    realtimeSubscription?.cancel();
+    realtime.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -82,7 +92,9 @@ class _GameplayPageState extends State<GameplayPage>
   void _startPolling() {
     poll?.cancel();
     if (!foreground || !mounted) return;
-    poll = Timer.periodic(const Duration(seconds: 5), (_) => reconnect());
+    poll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!realtime.isConnected) reconnect();
+    });
   }
 
   Future<void> refresh({bool refreshScore = false}) async {
@@ -96,6 +108,16 @@ class _GameplayPageState extends State<GameplayPage>
         error = null;
         if (refreshScore) scoreRefreshRevision++;
       });
+      if (next['_cached'] != true && !realtimeStarted) {
+        final teamId = next['team_id'] as String?;
+        if (teamId != null && teamId.isNotEmpty) {
+          realtimeStarted = true;
+          await realtime.connect(sessionId: widget.sessionId, teamId: teamId);
+          if (realtime.isConnected) {
+            poll?.cancel();
+          }
+        }
+      }
       if (next['_cached'] == true) {
         sync.status.setState(SyncState.offline);
       }

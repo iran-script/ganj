@@ -14,6 +14,14 @@ class AppConfig {
     'ALLOW_TEST_HTTP',
     defaultValue: false,
   );
+  static const reverbAppKey = String.fromEnvironment(
+    'REVERB_APP_KEY',
+    defaultValue: 'nexo-local-key',
+  );
+  static const realtimeEventName = String.fromEnvironment(
+    'REALTIME_EVENT_NAME',
+    defaultValue: 'nexo.realtime',
+  );
 
   static const developmentApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -36,8 +44,7 @@ class AppConfig {
     return hasConfiguredApiBaseUrl;
   }
 
-  static Future<bool> saveApiBaseUrl(
-      SecureStore store, String value) async {
+  static Future<bool> saveApiBaseUrl(SecureStore store, String value) async {
     final normalized = normalizeApiBaseUrl(value);
     if (normalized == null || !isAllowedApiBaseUrl(normalized)) {
       throw const FormatException('Invalid API base URL.');
@@ -51,8 +58,12 @@ class AppConfig {
   static String? normalizeApiBaseUrl(String value) {
     final trimmed = value.trim();
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
-        uri.hasQuery || uri.hasFragment || uri.path.contains('..')) {
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.path.contains('..')) {
       return null;
     }
     final path = uri.path.replaceFirst(RegExp(r'/+$'), '');
