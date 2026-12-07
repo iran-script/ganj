@@ -20,7 +20,14 @@ use App\Http\Controllers\Api\ScoringController;
 use App\Http\Controllers\Api\SubmissionController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Middleware\AuthenticateIdentity;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
+
+Route::post('/broadcasting/auth', function (Request $request) {
+    return Broadcast::connection()->auth($request);
+})
+    ->middleware(AuthenticateIdentity::class);
 
 Route::prefix('v1')->group(function (): void {
     Route::get('/health', [HealthController::class, 'check']);
