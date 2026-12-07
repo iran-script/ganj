@@ -33,6 +33,7 @@ services:
     image: nexo-release-app:${NEXO_RELEASE_TAG:?NEXO_RELEASE_TAG is required}
     container_name: nexo-release-reverb-1
     restart: unless-stopped
+    env_file: release.env
     command: [php, artisan, reverb:start, --host=0.0.0.0, --port=8080, --no-interaction]
     environment:
       BROADCAST_CONNECTION: reverb
@@ -42,6 +43,8 @@ services:
       REVERB_SCHEME: http
       REDIS_CLIENT: predis
     networks: [nexo]
+    volumes:
+      - app_storage:/var/www/html/storage
     mem_limit: 128m
     memswap_limit: 128m
     healthcheck:
