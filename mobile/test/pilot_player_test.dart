@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +9,7 @@ import 'package:nexo_player/core/api/api_client.dart';
 import 'package:nexo_player/core/errors/api_error.dart';
 import 'package:nexo_player/core/offline/offline_sync_service.dart';
 import 'package:nexo_player/core/offline/sync_state.dart';
+import 'package:nexo_player/core/realtime/nexo_web_socket.dart';
 import 'package:nexo_player/core/storage/secure_store.dart';
 import 'package:nexo_player/features/runtime/gameplay_page.dart';
 import 'package:nexo_player/features/runtime/node_renderer.dart';
@@ -80,6 +83,36 @@ void main() {
     expect(repository.submissions, 0);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('polling pauses after team subscription and resumes on drop',
+      (tester) async {
+    final repository = PollingRuntime();
+    final sync = CountingSync();
+    final realtime = FakeRealtime();
+    await tester.pumpWidget(host(GameplayPage(
+        sessionId: 'session',
+        repository: repository,
+        syncService: sync,
+        realtimeService: realtime,
+        api: _testApi())));
+    await tester.pumpAndSettle();
+    expect(realtime.connects, 1);
+
+    final countWhenConnected = repository.projections;
+    realtime.setConnected(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(repository.projections, countWhenConnected);
+    expect(sync.calls, 0);
+
+    realtime.setConnected(false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(sync.calls, 1);
+    expect(repository.projections, countWhenConnected + 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('large Persian text fits a small landscape timer',
       (tester) async {
     tester.view.physicalSize = const Size(640, 375);
@@ -113,6 +146,60 @@ void main() {
 class IdleSync extends OfflineSyncService {
   @override
   Future<void> sync() async {}
+}
+
+class CountingSync extends IdleSync {
+  int calls = 0;
+
+  @override
+  Future<void> sync() async {
+    calls++;
+  }
+}
+
+class FakeRealtime extends NexoWebSocketService {
+  final StreamController<bool> _states = StreamController<bool>.broadcast();
+  final StreamController<NexoRealtimeMessage> _events =
+      StreamController<NexoRealtimeMessage>.broadcast();
+  bool connected = false;
+  int connects = 0;
+
+  @override
+  Stream<bool> get connectionStates => _states.stream;
+
+  @override
+  Stream<NexoRealtimeMessage> get messages => _events.stream;
+
+  @override
+  bool get isConnected => connected;
+
+  @override
+  Future<void> connect({required String sessionId, required String teamId})
+      async {
+    connects++;
+  }
+
+  void setConnected(bool value) {
+    connected = value;
+    _states.add(value);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    await _states.close();
+    await _events.close();
+  }
+}
+
+class PollingRuntime extends PilotRuntime {
+  int projections = 0;
+
+  @override
+  Future<Map<String, dynamic>> projection(String sessionId) async {
+    projections++;
+    return super.projection(sessionId);
+  }
 }
 
 ApiClient _testApi() => ApiClient(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../api/api_client.dart';
+import '../api/nexo_http_client.dart';
 import '../config/app_config.dart';
 
 class NexoRealtimeMessage {
@@ -13,26 +14,34 @@ class NexoRealtimeMessage {
 }
 
 class NexoWebSocketService {
-  NexoWebSocketService({ApiClient? api}) : _api = api ?? ApiClient();
+  NexoWebSocketService({ApiClient? api, NexoHttpClient? transport})
+      : _api = api ?? ApiClient(),
+        _transport = transport ?? NexoHttpClient();
 
   final ApiClient _api;
+  final NexoHttpClient _transport;
   final _messages = StreamController<NexoRealtimeMessage>.broadcast();
+  final _connectionStates = StreamController<bool>.broadcast();
   WebSocket? _channel;
+  HttpClient? _socketHttpClient;
   StreamSubscription<dynamic>? _subscription;
   Timer? _retry;
   String? _sessionId;
   String? _teamId;
   bool _closed = false;
+  bool _connected = false;
   int _attempt = 0;
 
   Stream<NexoRealtimeMessage> get messages => _messages.stream;
-  bool get isConnected => _channel != null;
+  Stream<bool> get connectionStates => _connectionStates.stream;
+  bool get isConnected => _connected;
 
   Future<void> connect(
       {required String sessionId, required String teamId}) async {
     _sessionId = sessionId;
     _teamId = teamId;
     _closed = false;
+    _setConnected(false);
     _retry?.cancel();
     await _open();
   }
@@ -59,11 +68,14 @@ class NexoWebSocketService {
       },
     );
     try {
+      final socketHttpClient =
+          await _transport.createWebSocketHttpClient(socketUri);
+      _socketHttpClient = socketHttpClient;
       final channel = await WebSocket.connect(socketUri.toString(),
-          headers: {'Origin': origin.toString()});
+          headers: {'Origin': origin.toString()},
+          customClient: socketHttpClient);
       channel.pingInterval = const Duration(seconds: 25);
       _channel = channel;
-      _attempt = 0;
       _subscription = channel.listen(
         (value) => _onMessage(value, sessionId, teamId, token, deviceId),
         onError: (_) => _scheduleReconnect(),
@@ -77,12 +89,37 @@ class NexoWebSocketService {
 
   void _onMessage(dynamic value, String sessionId, String teamId, String token,
       String deviceId) {
-    final message = jsonDecode(value as String) as Map<String, dynamic>;
+    late final Map<String, dynamic> message;
+    try {
+      message = jsonDecode(value as String) as Map<String, dynamic>;
+    } catch (_) {
+      _scheduleReconnect();
+      return;
+    }
     final event = message['event'] as String?;
     if (event == 'pusher:connection_established') {
-      _subscribe(
-          'private-nexo.session.$sessionId.team.$teamId', token, deviceId);
-      _subscribe('private-nexo.session.$sessionId', token, deviceId);
+      unawaited(
+        _subscribe(
+          'private-nexo.session.$sessionId.team.$teamId',
+          token,
+          deviceId,
+        ),
+      );
+      unawaited(_subscribe('private-nexo.session.$sessionId', token, deviceId));
+      return;
+    }
+    if (event == 'pusher_internal:subscription_succeeded') {
+      final channel = message['channel'];
+      if (channel is String) {
+        if (channel == 'private-nexo.session.$sessionId.team.$teamId') {
+          _attempt = 0;
+          _setConnected(true);
+        }
+      }
+      return;
+    }
+    if (event == 'pusher:error') {
+      _scheduleReconnect();
       return;
     }
     if (event == 'pusher:ping') {
@@ -90,7 +127,14 @@ class NexoWebSocketService {
       return;
     }
     if (event != AppConfig.realtimeEventName) return;
-    final data = jsonDecode(message['data'] as String) as Map<String, dynamic>;
+    final rawData = message['data'];
+    if (rawData is! String) return;
+    late final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(rawData) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
     final payload = data['payload'];
     if (data['topic'] is String && payload is Map<String, dynamic>) {
       _messages.add(NexoRealtimeMessage(
@@ -106,21 +150,39 @@ class NexoWebSocketService {
       query: '',
       fragment: '',
     );
-    final response =
-        await _api.authorizeWebSocket(authUri, channel, token, deviceId);
-    _channel?.add(jsonEncode({
-      'event': 'pusher:subscribe',
-      'data': {'auth': response['auth'], 'channel': channel},
-    }));
+    try {
+      final response =
+          await _api.authorizeWebSocket(authUri, channel, token, deviceId);
+      _channel?.add(jsonEncode({
+        'event': 'pusher:subscribe',
+        'data': {'auth': response['auth'], 'channel': channel},
+      }));
+    } catch (_) {
+      _scheduleReconnect();
+    }
   }
 
   void _scheduleReconnect() {
     if (_closed || _retry?.isActive == true) return;
+    _setConnected(false);
+    final channel = _channel;
     _channel = null;
+    final subscription = _subscription;
+    _subscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    if (channel != null) unawaited(channel.close());
+    _socketHttpClient?.close(force: true);
+    _socketHttpClient = null;
     final exponent = _attempt.clamp(0, 5).toInt();
     final seconds = (1 << exponent).clamp(1, 30).toInt();
     _attempt++;
     _retry = Timer(Duration(seconds: seconds), _open);
+  }
+
+  void _setConnected(bool value) {
+    if (_connected == value) return;
+    _connected = value;
+    _connectionStates.add(value);
   }
 
   Future<void> _disposeChannel() async {
@@ -128,12 +190,17 @@ class NexoWebSocketService {
     _subscription = null;
     await _channel?.close();
     _channel = null;
+    _socketHttpClient?.close(force: true);
+    _socketHttpClient = null;
   }
 
   Future<void> dispose() async {
     _closed = true;
     _retry?.cancel();
+    _setConnected(false);
     await _disposeChannel();
+    _transport.close();
     await _messages.close();
+    await _connectionStates.close();
   }
 }

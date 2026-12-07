@@ -58,6 +58,46 @@ void main() {
     );
   });
 
+  test('QA pin is selected for WSS only at the configured host and port',
+      () async {
+    var certificateLoads = 0;
+    final client = NexoHttpClient(
+      qaPinEnabled: true,
+      certificateLoader: () async {
+        certificateLoads++;
+        return _loadCertificate();
+      },
+    );
+    final pinned = await client.createWebSocketHttpClient(
+      Uri.parse('wss://$qaPinnedServerHost:$qaPinnedServerPort/app/key'),
+    );
+    final unpinned = await client.createWebSocketHttpClient(
+      Uri.parse('wss://$qaPinnedServerHost:${qaPinnedServerPort + 1}/app/key'),
+    );
+
+    pinned.close(force: true);
+    unpinned.close(force: true);
+    client.close();
+
+    expect(certificateLoads, 1);
+  });
+
+  test('QA WSS client rejects the pin after certificate expiry', () async {
+    final client = NexoHttpClient(
+      qaPinEnabled: true,
+      certificateLoader: _loadCertificate,
+      clock: () => notAfter.add(const Duration(seconds: 1)),
+    );
+
+    await expectLater(
+      client.createWebSocketHttpClient(
+        Uri.parse('wss://$qaPinnedServerHost:$qaPinnedServerPort/app/key'),
+      ),
+      throwsA(isA<TlsException>()),
+    );
+    client.close();
+  });
+
   test('QA pin rejects an expired certificate', () {
     final expiredAt = notAfter.add(const Duration(seconds: 1));
     expect(

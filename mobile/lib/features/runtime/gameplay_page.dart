@@ -23,6 +23,7 @@ class GameplayPage extends StatefulWidget {
       this.teamName,
       this.repository,
       this.syncService,
+      this.realtimeService,
       this.api,
       super.key});
   final String sessionId;
@@ -30,6 +31,7 @@ class GameplayPage extends StatefulWidget {
   final String? teamName;
   final RuntimeRepository? repository;
   final OfflineSyncService? syncService;
+  final NexoWebSocketService? realtimeService;
   final ApiClient? api;
 
   @override
@@ -52,6 +54,7 @@ class _GameplayPageState extends State<GameplayPage>
   Timer? poll;
   late final NexoWebSocketService realtime;
   StreamSubscription<NexoRealtimeMessage>? realtimeSubscription;
+  StreamSubscription<bool>? realtimeConnectionSubscription;
   bool realtimeStarted = false;
 
   @override
@@ -59,9 +62,17 @@ class _GameplayPageState extends State<GameplayPage>
     super.initState();
     repository = widget.repository ?? RuntimeRepository();
     sync = widget.syncService ?? OfflineSyncService();
-    realtime = NexoWebSocketService(api: widget.api);
+    realtime = widget.realtimeService ?? NexoWebSocketService(api: widget.api);
     realtimeSubscription = realtime.messages.listen((_) {
       if (mounted) refresh(refreshScore: true);
+    });
+    realtimeConnectionSubscription = realtime.connectionStates.listen((value) {
+      if (value) {
+        poll?.cancel();
+        poll = null;
+      } else {
+        _startPolling();
+      }
     });
     WidgetsBinding.instance.addObserver(this);
     refresh();
@@ -72,6 +83,7 @@ class _GameplayPageState extends State<GameplayPage>
   void dispose() {
     poll?.cancel();
     realtimeSubscription?.cancel();
+    realtimeConnectionSubscription?.cancel();
     realtime.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -91,7 +103,7 @@ class _GameplayPageState extends State<GameplayPage>
 
   void _startPolling() {
     poll?.cancel();
-    if (!foreground || !mounted) return;
+    if (!foreground || !mounted || realtime.isConnected) return;
     poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!realtime.isConnected) reconnect();
     });
@@ -113,9 +125,6 @@ class _GameplayPageState extends State<GameplayPage>
         if (teamId != null && teamId.isNotEmpty) {
           realtimeStarted = true;
           await realtime.connect(sessionId: widget.sessionId, teamId: teamId);
-          if (realtime.isConnected) {
-            poll?.cancel();
-          }
         }
       }
       if (next['_cached'] == true) {

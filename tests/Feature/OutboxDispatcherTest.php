@@ -2,13 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Events\OutboxEventBroadcasted;
 use App\Services\Outbox\OutboxDispatcher;
 use App\Services\Outbox\OutboxPublisher;
 use App\Services\Outbox\OutboxService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
+use Mockery;
 use Tests\TestCase;
 
 class OutboxDispatcherTest extends TestCase
@@ -63,6 +66,70 @@ class OutboxDispatcherTest extends TestCase
 
             $this->assertSame(1, Redis::connection()->xlen($stream));
             $this->assertDatabaseHas('outbox_events', ['event_id' => $id, 'status' => 'published', 'attempts' => 2, 'last_error' => null]);
+        } finally {
+            Redis::connection()->del($stream, $stream.':published');
+        }
+    }
+
+    public function test_outbox_publishes_gameplay_topics_to_authorized_private_channels(): void
+    {
+        $stream = 'test:{outbox}:'.Str::uuid();
+        $sessionId = (string) Str::uuid();
+        $teamId = (string) Str::uuid();
+        $topics = [
+            'score.team_changed.v1',
+            'hint.default_consumed.v1',
+            'runtime.mission_changed.v1',
+            'game_session.started.v1',
+        ];
+        config([
+            'outbox.stream' => $stream,
+            'nexo-realtime.enabled' => true,
+            'nexo-realtime.allowed_topics' => [
+                'score.team_changed.v1',
+                'hint.default_consumed.v1',
+                'runtime.',
+                'game_session.started.v1',
+            ],
+        ]);
+        $broadcasted = [];
+        Broadcast::shouldReceive('event')
+            ->times(count($topics))
+            ->with(Mockery::type(OutboxEventBroadcasted::class))
+            ->andReturnUsing(function (OutboxEventBroadcasted $event) use (&$broadcasted): void {
+                $broadcasted[] = $event;
+            });
+
+        try {
+            foreach ($topics as $topic) {
+                $eventId = app(OutboxService::class)->record(
+                    $topic,
+                    'game_session',
+                    $sessionId,
+                    (string) Str::uuid(),
+                    ['session_id' => $sessionId, 'team_id' => $teamId],
+                );
+                app(OutboxPublisher::class)->publish(
+                    DB::table('outbox_events')->where('event_id', $eventId)->sole(),
+                );
+            }
+            $unrelatedId = app(OutboxService::class)->record(
+                'internal.audit_only.v1',
+                'game_session',
+                $sessionId,
+                (string) Str::uuid(),
+                ['session_id' => $sessionId, 'team_id' => $teamId],
+            );
+            app(OutboxPublisher::class)->publish(
+                DB::table('outbox_events')->where('event_id', $unrelatedId)->sole(),
+            );
+
+            $this->assertSame($topics, array_map(fn (OutboxEventBroadcasted $event): string => $event->topic, $broadcasted));
+            foreach ($broadcasted as $event) {
+                $this->assertSame('nexo.realtime', $event->broadcastAs());
+                $this->assertSame('private-nexo.session.'.$sessionId.'.team.'.$teamId, $event->broadcastOn()[0]->name);
+            }
+            $this->assertSame(count($topics) + 1, Redis::connection()->xlen($stream));
         } finally {
             Redis::connection()->del($stream, $stream.':published');
         }

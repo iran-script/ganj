@@ -121,10 +121,28 @@ class NexoHttpClient extends http.BaseClient {
       uri.host == qaPinnedServerHost &&
       uri.port == qaPinnedServerPort;
 
+  static bool _targetsQaPinnedWebSocketOrigin(Uri uri) =>
+      uri.scheme == 'wss' &&
+      uri.host == qaPinnedServerHost &&
+      uri.port == qaPinnedServerPort;
+
   Future<QaCertificatePin> _loadPin() async =>
       QaCertificatePin.fromPem(await _certificateLoader());
 
   Future<http.Client> _createPinnedClient(QaCertificatePin pin) async {
+    return IOClient(_createPinnedHttpClient(pin));
+  }
+
+  Future<HttpClient> createWebSocketHttpClient(Uri uri) async {
+    if (!await _qaPinEnabled || !_targetsQaPinnedWebSocketOrigin(uri)) {
+      return HttpClient();
+    }
+
+    final pin = await (_pin ??= _loadPin());
+    return _createPinnedHttpClient(pin);
+  }
+
+  HttpClient _createPinnedHttpClient(QaCertificatePin pin) {
     if (!pin.isCurrentlyValid(
       _clock(),
       _qaCertificateNotBefore,
@@ -133,8 +151,9 @@ class NexoHttpClient extends http.BaseClient {
       throw const TlsException('The pinned QA server certificate has expired.');
     }
 
-    final ioClient =
-        HttpClient(context: SecurityContext(withTrustedRoots: false));
+    final ioClient = HttpClient(
+      context: SecurityContext(withTrustedRoots: false),
+    );
     ioClient.badCertificateCallback =
         (peerCertificate, host, port) => pin.acceptsPeer(
               peerHost: host,
@@ -144,7 +163,7 @@ class NexoHttpClient extends http.BaseClient {
               notAfter: peerCertificate.endValidity,
               now: _clock(),
             );
-    return IOClient(ioClient);
+    return ioClient;
   }
 
   @override

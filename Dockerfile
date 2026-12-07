@@ -44,6 +44,10 @@ FROM nginx:1.27-alpine AS production-nginx
 COPY public /var/www/html/public
 COPY docker/nginx-production.conf /etc/nginx/conf.d/default.conf
 
+FROM nginx:1.27-alpine AS production-nginx-release
+ENV NGINX_ENVSUBST_FILTER=^NEXO_(DOMAIN|API_HOST)$
+COPY docker/nginx-release.conf.template /etc/nginx/templates/default.conf.template
+
 FROM php:8.4-cli AS development
 RUN printf 'upload_max_filesize=25M\npost_max_size=26M\n' > /usr/local/etc/php/conf.d/nexo-uploads.ini
 RUN apt-get update && apt-get install -y libpq-dev libzip-dev unzip git && docker-php-ext-install pdo_pgsql pcntl && rm -rf /var/lib/apt/lists/*
