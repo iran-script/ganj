@@ -38,6 +38,8 @@ use App\Services\Scoring\ScoringService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\Events\WorkerStarting;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -95,11 +97,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('runtime-submit', fn (Request $request) => Limit::perMinute(120)->by((string) $request->user()?->id));
         RateLimiter::for('qr-scan', fn (Request $request) => Limit::perMinute(120)->by((string) $request->user()?->id.':'.($request->header('X-Device-Id') ?? 'missing')));
         RateLimiter::for('admin-sensitive', fn (Request $request) => Limit::perMinute(30)->by((string) $request->user()?->id));
-        Event::listen(JobProcessed::class, function (): void {
+        $markQueueWorkerHeartbeat = function (): void {
             try {
                 Redis::connection()->setex('phase0:queue-worker-heartbeat', 120, (string) now()->timestamp);
             } catch (\Throwable) {
             }
-        });
+        };
+        Event::listen(JobProcessed::class, $markQueueWorkerHeartbeat);
+        Event::listen(Looping::class, $markQueueWorkerHeartbeat);
+        Event::listen(WorkerStarting::class, $markQueueWorkerHeartbeat);
     }
 }

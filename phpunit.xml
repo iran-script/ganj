@@ -28,6 +28,9 @@
         <server name="DB_URL" value=""/>
         <server name="MAIL_MAILER" value="array"/>
         <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="REDIS_CLIENT" value="predis" force="true"/>
+        <server name="REDIS_HOST" value="127.0.0.1" force="true"/>
+        <server name="REDIS_PORT" value="6379" force="true"/>
         <server name="SESSION_DRIVER" value="array"/>
         <server name="PULSE_ENABLED" value="false"/>
         <server name="TELESCOPE_ENABLED" value="false"/>

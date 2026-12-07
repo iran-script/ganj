@@ -49,6 +49,7 @@ services:
       DB_PASSWORD: ${TEST_DB_PASSWORD:?TEST_DB_PASSWORD must be set}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
+      REDIS_CLIENT: predis
       CACHE_STORE: array
       QUEUE_CONNECTION: sync
       SESSION_DRIVER: array
