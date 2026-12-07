@@ -47,15 +47,20 @@ class _ScorePanelState extends State<ScorePanel> {
     try {
       final next = await api.get(
           '/game-sessions/${widget.sessionId}/teams/${widget.teamId}/score');
-      if (mounted)
+      if (mounted) {
         setState(() {
           value = next;
           failure = null;
         });
+      }
     } catch (error) {
-      if (mounted) setState(() => failure = error);
+      if (mounted) {
+        setState(() => failure = error);
+      }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() => loading = false);
+      }
     }
   }
 
@@ -81,7 +86,9 @@ class _ScorePanelState extends State<ScorePanel> {
           offline: ApiClient.isNetworkFailure(failure!),
           onRetry: _load);
     }
-    if (value == null) return const SizedBox.shrink();
+    if (value == null) {
+      return const SizedBox.shrink();
+    }
     final current = value!;
     return Card(
         child: ListTile(

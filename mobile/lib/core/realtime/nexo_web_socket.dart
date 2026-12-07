@@ -64,7 +64,7 @@ class NexoWebSocketService {
       channel.pingInterval = const Duration(seconds: 25);
       _channel = channel;
       _attempt = 0;
-      _subscription = channel.stream.listen(
+      _subscription = channel.listen(
         (value) => _onMessage(value, sessionId, teamId, token, deviceId),
         onError: (_) => _scheduleReconnect(),
         onDone: _scheduleReconnect,
