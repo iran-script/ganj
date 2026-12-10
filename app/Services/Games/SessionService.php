@@ -76,6 +76,7 @@ class SessionService
                 ->whereNotIn('status', ['FINISHED', 'CANCELLED'])->lockForUpdate()->first();
             if ($active) {
                 $active->loadMissing(['game', 'organization']);
+                $active->setRelation('onDemandTeam', $team);
                 $result = $active->publicProfile($actor, false);
                 $this->idempotency->complete($key, $fingerprint, 200, ['data' => $result]);
 
@@ -88,6 +89,7 @@ class SessionService
                 'on_demand_team_id' => $team->id, 'game_rules' => $rules]);
             $session->setRelation('game', $game);
             $session->setRelation('organization', $game->organization);
+            $session->setRelation('onDemandTeam', $team);
             $session->save();
             $this->events->record('game_session.created.v1', $actor, $session);
             if (! $this->dependencies->pricing->registrationReady($session)) {
@@ -166,7 +168,7 @@ class SessionService
                 }
                 if ($action === 'startOnDemand') {
                     $team = $session->onDemandTeam;
-                    if ($session->gameRules()['start_mode'] !== 'ON_DEMAND' || ! $team
+                    if ($session->on_demand_team_id === null || $session->gameRules()['start_mode'] !== 'ON_DEMAND' || ! $team
                         || $team->captain_user_id !== $actor->id
                         || ! Gate::forUser($actor)->allows('captain', $team)) {
                         throw new ApiException('RESOURCE_NOT_FOUND', 'The requested independent Session was not found.', [], 404);

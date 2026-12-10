@@ -60,7 +60,7 @@ class GameScope
 
     public function sessions(User $actor): Builder
     {
-        return GameSession::query()->withGlobalScope('session_access', function (Builder $query) use ($actor): void {
+        return GameSession::query()->with('onDemandTeam')->withGlobalScope('session_access', function (Builder $query) use ($actor): void {
             $actor->fresh()->ensureActive();
             $query->where(function (Builder $q) use ($actor): void {
                 $q->whereIn('organization_id', $this->organizations->organizations($actor, true)->select('organizations.id'))

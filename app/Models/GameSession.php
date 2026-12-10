@@ -67,6 +67,8 @@ class GameSession extends Model
     {
         $data = ['id' => $this->public_id, 'game_id' => $this->game->public_id,
             'organization_id' => $this->organization->public_id, 'status' => $this->status, 'timezone' => $this->timezone,
+            'on_demand_team_id' => $this->onDemandTeam?->public_id,
+            'is_on_demand' => $this->on_demand_team_id !== null,
             'game_rules' => $this->gameRules()];
         foreach (['registration_opens_at', 'registration_closes_at', 'scheduled_start_at', 'started_at', 'finished_at', 'cancelled_at', 'created_at', 'updated_at'] as $field) {
             $data[$field] = $this->{$field}?->toISOString();

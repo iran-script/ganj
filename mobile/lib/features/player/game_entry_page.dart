@@ -57,7 +57,8 @@ class _GameEntryPageState extends State<GameEntryPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refreshTimer = Timer.periodic(const Duration(seconds: 5), (_) => refresh());
+    _refreshTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => refresh());
   }
 
   @override
@@ -78,9 +79,11 @@ class _GameEntryPageState extends State<GameEntryPage>
     final values =
         await Future.wait([lobby.sessions(), teamsRepository.list()]);
     final sessions = (values[0] as List<LobbySession>)
-        .where((session) => session.gameId == gameId &&
+        .where((session) =>
+            session.gameId == gameId &&
             (session.gameRules['start_mode'] != 'ON_DEMAND' ||
-                session.teams.any((team) => team.players.any((player) => player.userId == userId))))
+                session.teams.any((team) =>
+                    team.players.any((player) => player.userId == userId))))
         .toList(growable: false);
     return _EntryData(sessions, values[1] as List<NexoTeam>);
   }
@@ -118,7 +121,8 @@ class _GameEntryPageState extends State<GameEntryPage>
     if (busy) return;
     setState(() => busy = true);
     try {
-      final session = await lobby.createOnDemandSession(gameId, team.id, const Uuid().v4());
+      final session =
+          await lobby.createOnDemandSession(gameId, team.id, const Uuid().v4());
       selectedSessionId = session.id;
       await _reloadAfterAction();
     } catch (error) {
@@ -225,7 +229,8 @@ class _GameEntryPageState extends State<GameEntryPage>
                     const SizedBox(height: NexoSpace.x2),
                     if (session == null && validSessions.length > 1)
                       _sessionChoices(validSessions)
-                    else if (session == null && widget.game['start_mode'] == 'ON_DEMAND')
+                    else if (session == null &&
+                        widget.game['start_mode'] == 'ON_DEMAND')
                       _onDemandEntry(data.teams)
                     else if (session == null)
                       const NexoEmptyView(
@@ -300,8 +305,9 @@ class _GameEntryPageState extends State<GameEntryPage>
     final registered = _ownSessionTeam(session, userId);
     final player =
         registered?.players.where((item) => item.userId == userId).firstOrNull;
-    final ownTeam = teams.where((team) => team.id == registered?.teamId).firstOrNull;
-    final isOnDemand = rules['start_mode'] == 'ON_DEMAND';
+    final ownTeam =
+        teams.where((team) => team.id == registered?.teamId).firstOrNull;
+    final isOnDemand = session.onDemandTeamId != null;
     if (session.status == 'RUNNING' && registered != null) {
       if (!openingGameplay) {
         openingGameplay = true;
@@ -335,22 +341,33 @@ class _GameEntryPageState extends State<GameEntryPage>
         ]);
       }
       if (!requiresReadiness || player?.status == 'READY') {
-        if (isOnDemand && ownTeam?.captainUserId == userId &&
-            session.status != 'RUNNING' && session.status != 'PAUSED') {
-          final allReady = (!requiresReadiness || registered.players.every((item) =>
-              ['READY', 'ACTIVE'].contains(item.status))) &&
-              (!requiresDeviceBinding || registered.players.every((item) => item.deviceBound));
+        if (isOnDemand &&
+            ownTeam?.captainUserId == userId &&
+            session.status != 'RUNNING' &&
+            session.status != 'PAUSED') {
+          final allReady = (!requiresReadiness ||
+                  registered.players.every(
+                      (item) => ['READY', 'ACTIVE'].contains(item.status))) &&
+              (!requiresDeviceBinding ||
+                  registered.players.every((item) => item.deviceBound));
           return Column(children: [
             const _WaitingCard(),
             const SizedBox(height: NexoSpace.x3),
-            SizedBox(width: double.infinity, child: FilledButton(
-              onPressed: busy || !allReady ? null : () => startOnDemand(session),
-              child: Text(busy ? 'در حال شروع بازی…' : 'شروع بازی برای تیم من'),
-            )),
-            if (!allReady) Padding(padding: const EdgeInsets.only(top: NexoSpace.x2),
-              child: Text(requiresDeviceBinding && registered.players.any((item) => !item.deviceBound)
-                  ? 'همه اعضا باید دستگاه خود را متصل کنند.'
-                  : 'تا اعلام آمادگی همه اعضا، دکمه شروع فعال نمی‌شود.')),
+            SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed:
+                      busy || !allReady ? null : () => startOnDemand(session),
+                  child: Text(
+                      busy ? 'در حال شروع بازی…' : 'شروع بازی برای تیم من'),
+                )),
+            if (!allReady)
+              Padding(
+                  padding: const EdgeInsets.only(top: NexoSpace.x2),
+                  child: Text(requiresDeviceBinding &&
+                          registered.players.any((item) => !item.deviceBound)
+                      ? 'همه اعضا باید دستگاه خود را متصل کنند.'
+                      : 'تا اعلام آمادگی همه اعضا، دکمه شروع فعال نمی‌شود.')),
           ]);
         }
         return const _WaitingCard();
@@ -533,41 +550,72 @@ class _GameEntryPageState extends State<GameEntryPage>
   }
 
   Widget _onDemandEntry(List<NexoTeam> teams) {
-    final myTeams = teams.where((team) => team.status == 'ACTIVE' && team.members.any(
-        (member) => member.userId == userId && member.status == 'ACTIVE')).toList();
-    final captainTeams = myTeams.where((team) => team.captainUserId == userId &&
-        team.members.length >= ((widget.game['min_team_members'] as num?)?.toInt() ?? 1) &&
-        team.members.length <= ((widget.game['max_team_members'] as num?)?.toInt() ?? 32767)).toList();
+    final myTeams = teams
+        .where((team) =>
+            team.status == 'ACTIVE' &&
+            team.members.any((member) =>
+                member.userId == userId && member.status == 'ACTIVE'))
+        .toList();
+    final captainTeams = myTeams
+        .where((team) =>
+            team.captainUserId == userId &&
+            team.members.length >=
+                ((widget.game['min_team_members'] as num?)?.toInt() ?? 1) &&
+            team.members.length <=
+                ((widget.game['max_team_members'] as num?)?.toInt() ?? 32767))
+        .toList();
     if (captainTeams.isNotEmpty) {
-      final selected = captainTeams.where((team) => team.id == selectedTeamId).firstOrNull ?? captainTeams.first;
+      final selected =
+          captainTeams.where((team) => team.id == selectedTeamId).firstOrNull ??
+              captainTeams.first;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const _StepCard(icon: Icons.play_circle_outline, title: 'بازی را برای تیمت شروع کن',
-          message: 'با شروع کاپیتان، نشست اختصاصی تیم ساخته می‌شود و اعضا وارد همین بازی می‌شوند.'),
+        const _StepCard(
+            icon: Icons.play_circle_outline,
+            title: 'بازی را برای تیمت شروع کن',
+            message:
+                'با شروع کاپیتان، نشست اختصاصی تیم ساخته می‌شود و اعضا وارد همین بازی می‌شوند.'),
         const SizedBox(height: NexoSpace.x2),
-        for (final team in captainTeams) Card(child: ListTile(
-          leading: Icon(team.id == selected.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-          title: Text(team.name), subtitle: Text('${team.members.length} نفر'),
-          onTap: busy ? null : () => setState(() => selectedTeamId = team.id),
-        )),
+        for (final team in captainTeams)
+          Card(
+              child: ListTile(
+            leading: Icon(team.id == selected.id
+                ? Icons.radio_button_checked
+                : Icons.radio_button_unchecked),
+            title: Text(team.name),
+            subtitle: Text('${team.members.length} نفر'),
+            onTap: busy ? null : () => setState(() => selectedTeamId = team.id),
+          )),
         const SizedBox(height: NexoSpace.x2),
-        FilledButton(onPressed: busy ? null : () => createOnDemand(selected),
-          child: Text(busy ? 'در حال آماده‌سازی…' : 'ورود و شروع بازی')),
+        FilledButton(
+            onPressed: busy ? null : () => createOnDemand(selected),
+            child: Text(busy ? 'در حال آماده‌سازی…' : 'ورود و شروع بازی')),
       ]);
     }
     if (myTeams.isNotEmpty) {
       return Column(children: [
-        const _StepCard(icon: Icons.hourglass_top, title: 'منتظر کاپیتان تیم',
-          message: 'کاپیتان می‌تواند از همین صفحه بازی را برای تیم شروع کند. پس از شروع، شما وارد بازی می‌شوید.'),
+        const _StepCard(
+            icon: Icons.hourglass_top,
+            title: 'منتظر کاپیتان تیم',
+            message:
+                'کاپیتان می‌تواند از همین صفحه بازی را برای تیم شروع کند. پس از شروع، شما وارد بازی می‌شوید.'),
         const SizedBox(height: NexoSpace.x2),
-        OutlinedButton.icon(onPressed: busy ? null : refresh, icon: const Icon(Icons.refresh), label: const Text('به‌روزرسانی وضعیت')),
+        OutlinedButton.icon(
+            onPressed: busy ? null : refresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('به‌روزرسانی وضعیت')),
       ]);
     }
     return Column(children: [
-      const _StepCard(icon: Icons.groups_outlined, title: 'برای ورود به بازی عضو تیم شوید',
-        message: 'یک تیم بسازید یا با کد دعوت به تیم بپیوندید. کاپیتان تیم بازی را شروع می‌کند.'),
+      const _StepCard(
+          icon: Icons.groups_outlined,
+          title: 'برای ورود به بازی عضو تیم شوید',
+          message:
+              'یک تیم بسازید یا با کد دعوت به تیم بپیوندید. کاپیتان تیم بازی را شروع می‌کند.'),
       const SizedBox(height: NexoSpace.x2),
-      OutlinedButton.icon(onPressed: busy ? null : _openTeamManagement,
-        icon: const Icon(Icons.groups_outlined), label: const Text('مدیریت تیم‌ها و کد دعوت')),
+      OutlinedButton.icon(
+          onPressed: busy ? null : _openTeamManagement,
+          icon: const Icon(Icons.groups_outlined),
+          label: const Text('مدیریت تیم‌ها و کد دعوت')),
     ]);
   }
 }
@@ -630,7 +678,9 @@ class _AmbiguousSessionsCard extends StatelessWidget {
 }
 
 bool _hasHumanMarker(LobbySession session) =>
-    session.scheduledStartAt != null || session.registrationClosesAt != null;
+    session.onDemandTeamId != null ||
+    session.scheduledStartAt != null ||
+    session.registrationClosesAt != null;
 
 String _sessionStatusLabel(String status) => switch (status) {
       'REGISTRATION' => 'ثبت‌نام باز است',
@@ -641,6 +691,7 @@ String _sessionStatusLabel(String status) => switch (status) {
     };
 
 String _sessionMarker(LobbySession session) {
+  if (session.onDemandTeamId != null) return 'بازی مستقل تیم شما';
   final start = _formatDate(session.scheduledStartAt);
   if (start != null) return 'شروع بازی: $start';
   final close = _formatDate(session.registrationClosesAt);
@@ -670,10 +721,15 @@ String _friendlyError(ApiError error) => switch (error.code) {
       'SESSION_NOT_OPEN' ||
       'STATE_TRANSITION_INVALID' =>
         'ثبت تیم بسته شده است. کمی بعد دوباره نگاه کن.',
-      'TEAM_NOT_ELIGIBLE' => 'تعداد یا وضعیت اعضای تیم با قوانین این بازی مطابقت ندارد.',
-      'DEVICE_NOT_BOUND' => 'دستگاه فعال این ورود با دستگاه ثبت‌شده در بازی مطابقت ندارد.',
+      'TEAM_NOT_ELIGIBLE' =>
+        'تعداد یا وضعیت اعضای تیم با قوانین این بازی مطابقت ندارد.',
+      'DEVICE_NOT_BOUND' =>
+        'دستگاه فعال این ورود با دستگاه ثبت‌شده در بازی مطابقت ندارد.',
       'SESSION_NOT_READY' => 'شرایط شروع بازی هنوز کامل نشده است.',
-      'SESSION_BILLING_NOT_READY' => 'وضعیت مالی یا تنظیمات پذیرش این نشست تأیید نشده است. (SESSION_BILLING_NOT_READY)',
-      'SCENARIO_NOT_ASSIGNED' => 'نسخه منتشرشده سناریو برای این نشست معتبر نیست. (SCENARIO_NOT_ASSIGNED)',
-      _ => '${error.userMessage} (${RegExp(r"^[A-Z0-9_]{1,64}$").hasMatch(error.code) ? error.code : "UNKNOWN_ERROR"}${error.statusCode == null ? "" : " / ${error.statusCode}"})',
+      'SESSION_BILLING_NOT_READY' =>
+        'وضعیت مالی یا تنظیمات پذیرش این نشست تأیید نشده است. (SESSION_BILLING_NOT_READY)',
+      'SCENARIO_NOT_ASSIGNED' =>
+        'نسخه منتشرشده سناریو برای این نشست معتبر نیست. (SCENARIO_NOT_ASSIGNED)',
+      _ =>
+        '${error.userMessage} (${RegExp(r"^[A-Z0-9_]{1,64}$").hasMatch(error.code) ? error.code : "UNKNOWN_ERROR"}${error.statusCode == null ? "" : " / ${error.statusCode}"})',
     };

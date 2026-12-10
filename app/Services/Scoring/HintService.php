@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\UserDevice;
 use App\Services\Games\GameScope;
 use App\Services\Idempotency\IdempotencyStore;
+use App\Services\Runtime\RuntimeEngine;
 use App\Services\Runtime\RuntimeRoles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -19,7 +20,7 @@ use Illuminate\Support\Str;
 
 class HintService
 {
-    public function __construct(private GameScope $scope, private IdempotencyStore $idempotency, private ScoringService $scoring, private ScoreEvents $events) {}
+    public function __construct(private GameScope $scope, private IdempotencyStore $idempotency, private ScoringService $scoring, private ScoreEvents $events, private RuntimeEngine $runtime) {}
 
     public function consume(User $actor, ?UserDevice $device, string $nodeId, array $input, string $idempotencyKey): array
     {
@@ -49,9 +50,15 @@ class HintService
             if ($reserved['status'] === 'completed') {
                 return $reserved['response']['data'];
             }
+            if ($session->status !== 'RUNNING' || $node->instance->status !== 'ACTIVE'
+                || ! in_array($node->status, ['AVAILABLE', 'ACTIVE'], true)
+                || $node->node->node_type === 'Finish') {
+                throw new ApiException('ACTION_NOT_ALLOWED', 'راهنما فقط برای مأموریت باز در بازی در حال اجرا قابل دریافت است.', ['code' => 'NODE_NOT_AVAILABLE'], 409);
+            }
+            app(RuntimeRoles::class)->eligible($node->instance, $node, $player, $bound);
             app(RuntimeRoles::class)->assertSubgroupEligible($node, $player);
-            if ($session->status !== 'RUNNING' || $node->instance->status !== 'ACTIVE' || $node->status !== 'ACTIVE') {
-                throw new ApiException('ACTION_NOT_ALLOWED', 'Hints require an active Runtime Node.', [], 409);
+            if ($node->status === 'AVAILABLE') {
+                $this->runtime->start($node->instance, $node, $actor, $player);
             }
             $used = HintConsumption::where('node_instance_id', $node->id)->where('source', 'DEFAULT')->count();
             $definitions = $node->node->config['hints'] ?? [];

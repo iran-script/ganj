@@ -325,8 +325,8 @@ class ApiClient {
 
   Future<String> deviceId() => _device.getOrCreate();
 
-  Future<Map<String, dynamic>> authorizeWebSocket(
-      Uri uri, String channel, String accessToken, String deviceUuid) async {
+  Future<Map<String, dynamic>> authorizeWebSocket(Uri uri, String channel,
+      String socketId, String accessToken, String deviceUuid) async {
     final request = http.Request('POST', uri)
       ..headers.addAll({
         'Accept': 'application/json',
@@ -334,7 +334,8 @@ class ApiClient {
         'Authorization': 'Bearer $accessToken',
         'X-Device-Id': deviceUuid,
       })
-      ..body = 'channel_name=${Uri.encodeQueryComponent(channel)}';
+      ..body = 'channel_name=${Uri.encodeQueryComponent(channel)}'
+          '&socket_id=${Uri.encodeQueryComponent(socketId)}';
     final client = _client ?? NexoHttpClient();
     try {
       final response =
@@ -342,9 +343,10 @@ class ApiClient {
       final body = await response.stream.bytesToString();
       final decoded = jsonDecode(body) as Map<String, dynamic>;
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        final error = decoded['error'] as Map<String, dynamic>?;
         throw ApiError(
-            code: 'SOCKET_AUTH_FAILED',
-            message: '',
+            code: error?['code'] as String? ?? 'SOCKET_AUTH_FAILED',
+            message: error?['message'] as String? ?? '',
             statusCode: response.statusCode);
       }
       return decoded;

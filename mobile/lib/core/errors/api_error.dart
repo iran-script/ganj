@@ -11,7 +11,9 @@ class ApiError implements Exception {
   final int? statusCode;
   final Map<String, dynamic>? details;
 
-  String get userMessage => switch (code) {
+  String get userMessage => '$_baseMessage\nکد خطا: $code';
+
+  String get _baseMessage => switch (code) {
         'INVALID_CREDENTIALS' => 'شماره موبایل یا رمز عبور صحیح نیست',
         'NETWORK_ERROR' => 'ارتباط با سرور برقرار نشد',
         'SSL_CERTIFICATE_INVALID' =>
@@ -42,13 +44,23 @@ class ApiError implements Exception {
         'LOCATION_ACCURACY_TOO_LOW' => 'دقت مکان‌یابی کافی نیست.',
         'NODE_NOT_ACTIVE' => 'این مرحله دیگر فعال نیست.',
         'HINT_LIMIT_REACHED' => 'راهنمای دیگری در دسترس نیست.',
+        'NODE_NOT_AVAILABLE' => 'این مأموریت هنوز باز نشده یا پایان یافته است.',
+        'SESSION_NOT_READY' => 'اعضای تیم یا سرویس‌های بازی هنوز آماده نیستند.',
+        'SESSION_BILLING_NOT_READY' =>
+          'ثبت هزینه بازی کامل نشده است؛ شروع انجام نشد.',
+        'TEAM_NOT_ELIGIBLE' =>
+          'تعداد یا عضویت اعضای تیم با قوانین بازی سازگار نیست.',
+        'SOCKET_AUTH_FAILED' =>
+          'احراز هویت کانال زنده رد شد؛ ورود و دسترسی تیم را بررسی کنید.',
+        'CHANNEL_AUTH_FAILED' =>
+          'اشتراک کانال تیم تأیید نشد؛ اتصال را دوباره برقرار کنید.',
         'ENTITLEMENT_REQUIRED' => 'برای این راهنما مجوز لازم است.',
         'IDEMPOTENCY_CONFLICT' => 'درخواست تکراری با داده متفاوت است.',
         'STATE_TRANSITION_INVALID' => 'این عملیات در وضعیت فعلی ممکن نیست.',
         'ACTION_NOT_ALLOWED' => 'این عملیات برای شما مجاز نیست.',
         'INSECURE_ENDPOINT' =>
           'برای امنیت ورود، نشانی API باید HTTPS معتبر باشد.',
-        _ => 'خطایی رخ داد. دوباره تلاش کنید.',
+        _ => 'عملیات انجام نشد. کد خطا را برای عیب‌یابی ثبت کنید.',
       };
 
   String? fieldMessage(String field) {

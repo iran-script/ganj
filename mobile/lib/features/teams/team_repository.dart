@@ -104,6 +104,7 @@ class LobbySession {
     required this.gameId,
     required this.status,
     required this.teams,
+    this.onDemandTeamId,
     this.registrationClosesAt,
     this.scheduledStartAt,
     this.timezone,
@@ -117,21 +118,28 @@ class LobbySession {
   final String? registrationClosesAt;
   final String? scheduledStartAt;
   final String? timezone;
+  final String? onDemandTeamId;
   final Map<String, dynamic> gameRules;
 
-  factory LobbySession.fromJson(Map<String, dynamic> json) => LobbySession(
-        id: json['id'] as String? ?? '',
-        gameId: json['game_id'] as String? ?? '',
-        status: json['status'] as String? ?? 'UNKNOWN',
-        registrationClosesAt: json['registration_closes_at'] as String?,
-        scheduledStartAt: json['scheduled_start_at'] as String?,
-        timezone: json['timezone'] as String?,
-        gameRules: json['game_rules'] as Map<String, dynamic>? ?? const {},
-        teams: (json['teams'] as List? ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .map(SessionTeam.fromJson)
-            .toList(growable: false),
-      );
+  factory LobbySession.fromJson(Map<String, dynamic> json) {
+    final profile = json['session'] is Map<String, dynamic>
+        ? json['session'] as Map<String, dynamic>
+        : json;
+    return LobbySession(
+      id: profile['id'] as String? ?? '',
+      gameId: profile['game_id'] as String? ?? '',
+      status: profile['status'] as String? ?? 'UNKNOWN',
+      registrationClosesAt: profile['registration_closes_at'] as String?,
+      scheduledStartAt: profile['scheduled_start_at'] as String?,
+      timezone: profile['timezone'] as String?,
+      onDemandTeamId: profile['on_demand_team_id'] as String?,
+      gameRules: profile['game_rules'] as Map<String, dynamic>? ?? const {},
+      teams: (profile['teams'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(SessionTeam.fromJson)
+          .toList(growable: false),
+    );
+  }
 }
 
 class SessionTeam {
@@ -216,7 +224,8 @@ class LobbyRepository {
         device: true,
       ));
 
-  Future<LobbySession> startOnDemandSession(String sessionId, String key) async =>
+  Future<LobbySession> startOnDemandSession(
+          String sessionId, String key) async =>
       LobbySession.fromJson(await api.post(
         '/game-sessions/$sessionId/on-demand-start',
         idempotent: true,

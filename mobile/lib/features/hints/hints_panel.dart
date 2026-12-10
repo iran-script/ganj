@@ -10,6 +10,7 @@ class HintsPanel extends StatefulWidget {
     required this.nodeId,
     this.enabled = true,
     this.api,
+    this.onHintConsumed,
     this.createIdempotencyKey,
     super.key,
   });
@@ -17,6 +18,7 @@ class HintsPanel extends StatefulWidget {
   final String nodeId;
   final bool enabled;
   final ApiClient? api;
+  final VoidCallback? onHintConsumed;
   final String Function()? createIdempotencyKey;
 
   @override
@@ -58,6 +60,7 @@ class _HintsPanelState extends State<HintsPanel> {
           hint = result['content'] as String?;
           pendingKey = null;
         });
+        widget.onHintConsumed?.call();
       }
     } catch (exception) {
       if (mounted) {

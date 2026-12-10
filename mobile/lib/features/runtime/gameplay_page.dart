@@ -55,6 +55,8 @@ class _GameplayPageState extends State<GameplayPage>
   late final NexoWebSocketService realtime;
   StreamSubscription<NexoRealtimeMessage>? realtimeSubscription;
   StreamSubscription<bool>? realtimeConnectionSubscription;
+  StreamSubscription<NexoRealtimeStatus>? realtimeStatusSubscription;
+  NexoRealtimeStatus? realtimeStatus;
   bool realtimeStarted = false;
 
   @override
@@ -63,6 +65,10 @@ class _GameplayPageState extends State<GameplayPage>
     repository = widget.repository ?? RuntimeRepository();
     sync = widget.syncService ?? OfflineSyncService();
     realtime = widget.realtimeService ?? NexoWebSocketService(api: widget.api);
+    realtimeStatus = realtime.status;
+    realtimeStatusSubscription = realtime.statusStates.listen((status) {
+      if (mounted) setState(() => realtimeStatus = status);
+    });
     realtimeSubscription = realtime.messages.listen((_) {
       if (mounted) refresh(refreshScore: true);
     });
@@ -84,6 +90,7 @@ class _GameplayPageState extends State<GameplayPage>
     poll?.cancel();
     realtimeSubscription?.cancel();
     realtimeConnectionSubscription?.cancel();
+    realtimeStatusSubscription?.cancel();
     realtime.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -110,7 +117,9 @@ class _GameplayPageState extends State<GameplayPage>
   }
 
   Future<void> refresh({bool refreshScore = false}) async {
-    if (refreshing || !mounted) return;
+    if (!mounted) return;
+    if (refreshScore) setState(() => scoreRefreshRevision++);
+    if (refreshing) return;
     refreshing = true;
     try {
       final next = await repository.projection(widget.sessionId);
@@ -118,7 +127,6 @@ class _GameplayPageState extends State<GameplayPage>
       setState(() {
         runtime = next;
         error = null;
-        if (refreshScore) scoreRefreshRevision++;
       });
       if (next['_cached'] != true && !realtimeStarted) {
         final teamId = next['team_id'] as String?;
@@ -258,6 +266,21 @@ class _GameplayPageState extends State<GameplayPage>
                                   children: [
                                     if (sync.status.userMessage != null)
                                       NexoNotice(sync.status.userMessage!),
+                                    if (realtimeStatus != null)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 12),
+                                        child: Text(realtimeStatus!.label,
+                                            style: TextStyle(
+                                                color: realtimeStatus!
+                                                        .teamSubscribed
+                                                    ? NexoTheme.success
+                                                    : realtimeStatus!
+                                                                .errorCode !=
+                                                            null
+                                                        ? NexoTheme.danger
+                                                        : NexoTheme.muted)),
+                                      ),
                                     if (error != null)
                                       NexoNotice(error!,
                                           icon: Icons.error_outline,
@@ -387,12 +410,16 @@ class _GameplayPageState extends State<GameplayPage>
                                                 ValueKey('hints-${node['id']}'),
                                             nodeId: node['id'] as String,
                                             enabled: !paused,
+                                            onHintConsumed: () =>
+                                                refresh(refreshScore: true),
                                             api: widget.api),
                                       ],
                                     ] else
                                       const NexoNotice(
                                           'در انتظار وضعیت بعدی تیم از سرور'),
                                     ScorePanel(
+                                        key: ValueKey(
+                                            'score-${widget.sessionId}-${data['team_id'] ?? ''}'),
                                         sessionId: widget.sessionId,
                                         teamId:
                                             data['team_id'] as String? ?? '',
@@ -405,22 +432,7 @@ class _GameplayPageState extends State<GameplayPage>
 
 String _gameStatusFailure(Object failure) {
   if (failure is ApiError) {
-    final statusCode = failure.statusCode;
-    if (statusCode != null) {
-      return switch (statusCode) {
-        401 => 'نشست ورود شما پایان یافته است. دوباره وارد حساب شوید.',
-        403 => 'این دستگاه اجازه مشاهده وضعیت این بازی را ندارد.',
-        404 => 'نشست بازی پیدا نشد یا دیگر در دسترس نیست.',
-        422 => 'وضعیت نشست برای این بازیکن معتبر نیست. صفحه را تازه کنید.',
-        >= 500 => 'سرور موقتاً پاسخ‌گو نیست. کمی بعد دوباره تلاش کنید.',
-        _ when failure.code == 'INVALID_RESPONSE' =>
-          'پاسخ وضعیت بازی از سرور معتبر نبود. دوباره تلاش کنید.',
-        _ => 'دریافت وضعیت بازی انجام نشد. دوباره تلاش کنید.',
-      };
-    }
-    if (failure.code == 'INVALID_RESPONSE') {
-      return 'پاسخ وضعیت بازی از سرور معتبر نبود. دوباره تلاش کنید.';
-    }
+    return failure.userMessage;
   }
   return switch (ApiClient.diagnosticFailureKind(failure)) {
     'timeout' => 'پاسخ سرور دیر رسید. اتصال را بررسی و دوباره تلاش کنید.',

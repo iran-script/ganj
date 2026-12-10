@@ -24,6 +24,7 @@ class _ScorePanelState extends State<ScorePanel> {
   Map<String, dynamic>? value;
   Object? failure;
   bool loading = false;
+  bool reloadRequested = false;
 
   @override
   void initState() {
@@ -42,26 +43,37 @@ class _ScorePanelState extends State<ScorePanel> {
   }
 
   Future<void> _load() async {
-    if (loading) return;
-    setState(() => loading = true);
-    try {
-      final next = await api.get(
-          '/game-sessions/${widget.sessionId}/teams/${widget.teamId}/score');
-      if (mounted) {
-        setState(() {
-          value = next;
-          failure = null;
-        });
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => failure = error);
-      }
-    } finally {
-      if (mounted) {
-        setState(() => loading = false);
-      }
+    if (loading) {
+      reloadRequested = true;
+      return;
     }
+    loading = true;
+    if (value == null && mounted) setState(() {});
+    do {
+      reloadRequested = false;
+      try {
+        final next = await api.get(
+            '/game-sessions/${widget.sessionId}/teams/${widget.teamId}/score');
+        if (mounted) {
+          final changed = value == null ||
+              value!['score'] != next['score'] ||
+              value!['hints_used'] != next['hints_used'] ||
+              value!['effective_elapsed_seconds'] !=
+                  next['effective_elapsed_seconds'] ||
+              value!['finished_at'] != next['finished_at'];
+          if (changed || failure != null) {
+            setState(() {
+              value = next;
+              failure = null;
+            });
+          }
+        }
+      } catch (error) {
+        if (mounted && value == null) setState(() => failure = error);
+      }
+    } while (mounted && reloadRequested);
+    loading = false;
+    if (mounted && value == null) setState(() {});
   }
 
   @override
