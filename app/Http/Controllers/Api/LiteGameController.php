@@ -83,6 +83,10 @@ class LiteGameController extends Controller
                     $team = DB::table('lite_teams')->where('id', $teamId)->first();
                 }
             }
+            $existing = DB::table('lite_sessions')->where('lite_game_id', $game->id)->where('lite_team_id', $team->id)->where('status', 'ACTIVE')->lockForUpdate()->first();
+            if ($existing) {
+                return $this->sessionProfile($existing->id, $request->user());
+            }
             $mission = DB::table('lite_missions')->where('lite_game_id', $game->id)->orderBy('position')->firstOrFail();
             $sessionId = DB::table('lite_sessions')->insertGetId(['public_id' => (string) Str::uuid(), 'lite_game_id' => $game->id, 'lite_team_id' => $team->id, 'started_by' => $request->user()->id, 'current_mission_id' => $mission->id, 'status' => 'ACTIVE', 'started_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
 
@@ -97,10 +101,17 @@ class LiteGameController extends Controller
 
     public function hint(Request $request, string $sessionId): JsonResponse
     {
-        $session = $this->sessionQuery($sessionId, $request->user())->firstOrFail();
-        $mission = DB::table('lite_missions')->where('id', $session->current_mission_id)->firstOrFail();
+        return response()->json(['data' => DB::transaction(function () use ($request, $sessionId): array {
+            $session = $this->sessionQuery($sessionId, $request->user())->lockForUpdate()->firstOrFail();
+            $mission = DB::table('lite_missions')->where('id', $session->current_mission_id)->firstOrFail();
+            $hint = DB::table('lite_hint_usages')->where('lite_session_id', $session->id)->where('lite_mission_id', $mission->id)->first();
+            if (! $hint) {
+                DB::table('lite_hint_usages')->insert(['lite_session_id' => $session->id, 'lite_mission_id' => $mission->id, 'user_id' => $request->user()->id, 'penalty' => $mission->hint_penalty, 'used_at' => now()]);
+                $hint = (object) ['penalty' => $mission->hint_penalty];
+            }
 
-        return response()->json(['data' => ['mission_id' => $mission->public_id, 'guide' => $mission->guide, 'hint_used' => true]]);
+            return ['mission_id' => $mission->public_id, 'guide' => $mission->guide, 'hint_used' => true, 'penalty' => $hint->penalty];
+        })]);
     }
 
     public function submit(Request $request, string $sessionId): JsonResponse
@@ -116,7 +127,8 @@ class LiteGameController extends Controller
             if (! $this->answerIsCorrect($mission, $input)) {
                 throw ValidationException::withMessages(['answer' => 'پاسخ درست نیست.']);
             }
-            $points = (int) $mission->points;
+            $hint = DB::table('lite_hint_usages')->where('lite_session_id', $session->id)->where('lite_mission_id', $mission->id)->first();
+            $points = max(0, (int) $mission->points - (int) ($hint?->penalty ?? 0));
             DB::table('lite_progress')->insert(['lite_session_id' => $session->id, 'lite_mission_id' => $mission->id, 'user_id' => $request->user()->id, 'submission' => json_encode($input, JSON_THROW_ON_ERROR), 'points' => $points, 'answered_at' => now()]);
             $next = DB::table('lite_missions')->where('lite_game_id', $session->lite_game_id)->where('position', '>', $mission->position)->orderBy('position')->first();
             DB::table('lite_sessions')->where('id', $session->id)->update(['current_mission_id' => $next?->id, 'status' => $next ? 'ACTIVE' : 'COMPLETED', 'score' => $session->score + $points, 'completed_at' => $next ? null : now(), 'updated_at' => now()]);
@@ -136,6 +148,9 @@ class LiteGameController extends Controller
     {
         Gate::forUser($request->user())->authorize('admin.players.manage');
         $input = $request->validate(['title' => ['required', 'string', 'max:160'], 'description' => ['nullable', 'string'], 'status' => ['sometimes', 'in:DRAFT,PUBLISHED']]);
+        if (($input['status'] ?? 'DRAFT') === 'PUBLISHED' && (! $gameId || ! DB::table('lite_missions')->where('lite_game_id', DB::table('lite_games')->where('public_id', $gameId)->value('id'))->exists())) {
+            throw ValidationException::withMessages(['status' => 'برای انتشار حداقل یک مأموریت اضافه کنید.']);
+        }
         if ($gameId) {
             DB::table('lite_games')->where('public_id', $gameId)->update(['title' => $input['title'], 'description' => $input['description'] ?? null, 'status' => $input['status'] ?? 'DRAFT', 'published_at' => ($input['status'] ?? 'DRAFT') === 'PUBLISHED' ? now() : null, 'updated_at' => now()]);
         } else {
@@ -150,7 +165,8 @@ class LiteGameController extends Controller
     {
         Gate::forUser($request->user())->authorize('admin.players.manage');
         $game = $this->gameQuery($gameId)->firstOrFail();
-        $input = $request->validate(['position' => ['required', 'integer', 'min:1'], 'type' => ['required', 'in:QR,GPS,TEXT,CHOICE'], 'title' => ['required', 'string', 'max:160'], 'prompt' => ['required', 'string'], 'answer' => ['nullable', 'string'], 'guide' => ['nullable', 'string'], 'options' => ['nullable', 'array'], 'latitude' => ['nullable', 'numeric', 'between:-90,90'], 'longitude' => ['nullable', 'numeric', 'between:-180,180'], 'radius_meters' => ['nullable', 'integer', 'min:1'], 'points' => ['required', 'integer', 'min:0']]);
+        $input = $request->validate(['position' => ['required', 'integer', 'min:1'], 'type' => ['required', 'in:QR,GPS,TEXT,CHOICE'], 'title' => ['required', 'string', 'max:160'], 'prompt' => ['required', 'string'], 'answer' => ['nullable', 'string'], 'guide' => ['nullable', 'string'], 'hint_penalty' => ['sometimes', 'integer', 'min:0'], 'options' => ['nullable', 'array'], 'latitude' => ['nullable', 'numeric', 'between:-90,90'], 'longitude' => ['nullable', 'numeric', 'between:-180,180'], 'radius_meters' => ['nullable', 'integer', 'min:1'], 'points' => ['required', 'integer', 'min:0']]);
+        $input['options'] = isset($input['options']) ? json_encode($input['options'], JSON_THROW_ON_ERROR) : null;
         if ($missionId) {
             DB::table('lite_missions')->where('public_id', $missionId)->where('lite_game_id', $game->id)->update($input + ['updated_at' => now()]);
         } else {

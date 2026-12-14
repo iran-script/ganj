@@ -1,10 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../app/nexo_components.dart';
+import '../../app/nexo_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/auth_controller.dart';
+import '../../core/errors/api_error.dart';
 
 class LitePage extends StatefulWidget {
   const LitePage({required this.auth, super.key});
@@ -17,6 +21,7 @@ class LitePage extends StatefulWidget {
 
 class _LitePageState extends State<LitePage> {
   late Future<List<Map<String, dynamic>>> games = _games();
+  String? error;
 
   Future<List<Map<String, dynamic>>> _games() async {
     final response = await widget.auth.api.get('/lite/games');
@@ -31,6 +36,14 @@ class _LitePageState extends State<LitePage> {
         body: FutureBuilder<List<Map<String, dynamic>>>(
           future: games,
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return NexoErrorView(
+                message: snapshot.error is ApiError
+                    ? (snapshot.error! as ApiError).userMessage
+                    : 'دریافت بازی‌ها انجام نشد. دوباره تلاش کنید.',
+                onRetry: () => setState(() => games = _games()),
+              );
+            }
             if (!snapshot.hasData) {
               return const NexoLoading(message: 'در حال دریافت بازی‌ها…');
             }
@@ -58,15 +71,17 @@ class _LitePageState extends State<LitePage> {
       );
 
   Future<void> _start(Map<String, dynamic> game) async {
-    final session = await widget.auth.api.post('/lite/games/${game['id']}/start');
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => LitePlayPage(
-        api: widget.auth.api,
-        session: session,
-        gameTitle: game['title'] as String? ?? 'بازی',
-      ),
-    ));
+    try {
+      final session = await widget.auth.api.post('/lite/games/${game['id']}/start');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => LitePlayPage(api: widget.auth.api, session: session, gameTitle: game['title'] as String? ?? 'بازی'),
+      ));
+    } catch (failure) {
+      if (!mounted) return;
+      setState(() => error = failure is ApiError ? failure.userMessage : 'شروع بازی انجام نشد. دوباره تلاش کنید.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error!)));
+    }
   }
 }
 
@@ -110,6 +125,10 @@ class _LitePlayPageState extends State<LitePlayPage> {
   Timer? syncTimer;
   bool busy = false;
   bool hintShown = false;
+  String? error;
+  bool locating = false;
+  double? latitude;
+  double? longitude;
 
   @override
   void initState() {
@@ -129,7 +148,9 @@ class _LitePlayPageState extends State<LitePlayPage> {
     try {
       final value = await widget.api.get('/lite/sessions/${session['id']}');
       if (mounted) setState(() => session = value);
-    } catch (_) {}
+    } catch (failure) {
+      if (mounted && failure is ApiError) setState(() => error = failure.userMessage);
+    }
   }
 
   @override
@@ -140,6 +161,10 @@ class _LitePlayPageState extends State<LitePlayPage> {
     return Scaffold(
       appBar: AppBar(title: Text(widget.gameTitle)),
       body: ListView(padding: const EdgeInsets.all(18), children: [
+        if (error != null) ...[
+          NexoNotice(error!, icon: Icons.error_outline),
+          const SizedBox(height: 12),
+        ],
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text('امتیاز: ${session['score'] ?? 0}', style: Theme.of(context).textTheme.titleMedium),
           Text('${progress['completed'] ?? 0} از ${progress['total'] ?? 0}', style: Theme.of(context).textTheme.titleMedium),
@@ -156,7 +181,11 @@ class _LitePlayPageState extends State<LitePlayPage> {
           const SizedBox(height: 12),
           Text(mission['prompt'] as String? ?? ''),
           const SizedBox(height: 18),
-          if (mission['options'] is List)
+          if (mission['type'] == 'QR')
+            FilledButton.icon(onPressed: busy ? null : _scanQr, icon: const Icon(Icons.qr_code_scanner), label: Text(answer.text.isEmpty ? 'اسکن QR' : 'QR دریافت شد'))
+          else if (mission['type'] == 'GPS')
+            _GpsAnswer(latitude: latitude, longitude: longitude, loading: locating, onPressed: busy || locating ? null : _locate)
+          else if (mission['options'] is List)
             for (final option in (mission['options'] as List))
               ListTile(
                 leading: ChoiceChip(
@@ -185,6 +214,8 @@ class _LitePlayPageState extends State<LitePlayPage> {
     try {
       final result = await widget.api.post('/lite/sessions/${session['id']}/hint');
       if (mounted) setState(() { session = {...session, 'guide': result['guide']}; hintShown = true; });
+    } catch (failure) {
+      _showError(failure);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -193,10 +224,81 @@ class _LitePlayPageState extends State<LitePlayPage> {
   Future<void> _submit() async {
     setState(() => busy = true);
     try {
-      final result = await widget.api.post('/lite/sessions/${session['id']}/submit', body: {'answer': answer.text});
-      if (mounted) setState(() { session = result; answer.clear(); hintShown = false; });
+      final mission = session['mission'] as Map<String, dynamic>?;
+      final body = mission?['type'] == 'GPS' ? {'latitude': latitude, 'longitude': longitude} : {'answer': answer.text};
+      final result = await widget.api.post('/lite/sessions/${session['id']}/submit', body: body);
+      if (mounted) setState(() { session = result; answer.clear(); hintShown = false; latitude = null; longitude = null; error = null; });
+    } catch (failure) {
+      _showError(failure);
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
+
+  Future<void> _scanQr() async {
+    final value = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _LiteQrScannerPage()));
+    if (value != null && mounted) setState(() { answer.text = value; error = null; });
+  }
+
+  Future<void> _locate() async {
+    setState(() { locating = true; error = null; });
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw const ApiError(code: 'LOCATION_INVALID', message: 'سرویس موقعیت مکانی خاموش است.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        throw const ApiError(code: 'LOCATION_INVALID', message: 'مجوز موقعیت مکانی داده نشده است.');
+      }
+      final position = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+      if (mounted) setState(() { latitude = position.latitude; longitude = position.longitude; });
+    } catch (failure) {
+      _showError(failure);
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
+  void _showError(Object failure) {
+    if (!mounted) return;
+    setState(() => error = failure is ApiError ? failure.userMessage : 'عملیات انجام نشد. دوباره تلاش کنید.');
+  }
+}
+
+class _GpsAnswer extends StatelessWidget {
+  const _GpsAnswer({required this.latitude, required this.longitude, required this.loading, required this.onPressed});
+  final double? latitude;
+  final double? longitude;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        OutlinedButton.icon(onPressed: onPressed, icon: const Icon(Icons.my_location), label: Text(loading ? 'در حال دریافت موقعیت…' : 'دریافت موقعیت فعلی')),
+        if (latitude != null && longitude != null) Text('موقعیت دریافت شد: ${latitude!.toStringAsFixed(6)}، ${longitude!.toStringAsFixed(6)}', textAlign: TextAlign.center),
+      ]);
+}
+
+class _LiteQrScannerPage extends StatefulWidget {
+  const _LiteQrScannerPage();
+
+  @override
+  State<_LiteQrScannerPage> createState() => _LiteQrScannerPageState();
+}
+
+class _LiteQrScannerPageState extends State<_LiteQrScannerPage> {
+  bool handled = false;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('اسکن QR مأموریت')),
+        body: MobileScanner(onDetect: (capture) {
+          if (handled) return;
+          final value = capture.barcodes.map((barcode) => barcode.rawValue).whereType<String>().firstOrNull;
+          if (value == null || value.isEmpty) return;
+          handled = true;
+          Navigator.of(context).pop(value);
+        }),
+      );
 }
