@@ -141,7 +141,7 @@ class LiteGameController extends Controller
     {
         Gate::forUser($request->user())->authorize('admin.players.manage');
 
-        return response()->json(['data' => DB::table('lite_games')->orderByDesc('created_at')->get()->map(fn (object $game): array => $this->gameProfile($game, true))]);
+        return response()->json(['data' => DB::table('lite_games')->orderByDesc('created_at')->get()->map(fn (object $game): array => $this->gameProfile($game, true, true))]);
     }
 
     public function adminSave(Request $request, ?string $gameId = null): JsonResponse
@@ -188,11 +188,17 @@ class LiteGameController extends Controller
         });
     }
 
-    private function gameProfile(object $game, bool $withMissions = false): array
+    private function gameProfile(object $game, bool $withMissions = false, bool $manager = false): array
     {
         $data = ['id' => $game->public_id, 'title' => $game->title, 'description' => $game->description, 'status' => $game->status];
         if ($withMissions) {
-            $data['missions'] = DB::table('lite_missions')->where('lite_game_id', $game->id)->orderBy('position')->get()->map(fn (object $m): array => (array) $m)->values();
+            $data['missions'] = DB::table('lite_missions')->where('lite_game_id', $game->id)->orderBy('position')->get()->map(function (object $mission) use ($manager): array {
+                if ($manager) {
+                    return (array) $mission;
+                }
+
+                return ['id' => $mission->public_id, 'position' => $mission->position, 'type' => $mission->type, 'title' => $mission->title, 'prompt' => $mission->prompt, 'options' => json_decode($mission->options ?? 'null', true), 'guide_available' => $mission->guide !== null, 'points' => $mission->points, 'gps' => $mission->latitude !== null ? ['latitude' => $mission->latitude, 'longitude' => $mission->longitude, 'radius_meters' => $mission->radius_meters] : null];
+            })->values();
         }
 
         return $data;
