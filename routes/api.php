@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\GameRoomController;
 use App\Http\Controllers\Api\GameSessionController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\IdentityController;
+use App\Http\Controllers\Api\LiteGameController;
 use App\Http\Controllers\Api\LocationController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\OrganizationController;
@@ -171,6 +172,25 @@ Route::prefix('v1')->group(function (): void {
         Route::delete('/organizations/{organization_id}/members/{user_id}', [OrganizationController::class, 'removeMember'])->name('organizations.removeMember');
         Route::post('/auth/logout', [IdentityController::class, 'logout'])->name('identity.logout');
         Route::get('/me', [IdentityController::class, 'me'])->name('identity.me');
+        Route::prefix('lite')->name('lite.')->group(function (): void {
+            Route::get('/games', [LiteGameController::class, 'games'])->name('games.index');
+            Route::get('/games/{game_id}', [LiteGameController::class, 'game'])->name('games.show');
+            Route::get('/games/{game_id}/leaderboard', [LiteGameController::class, 'leaderboard'])->name('games.leaderboard');
+            Route::get('/teams', [LiteGameController::class, 'teams'])->name('teams.index');
+            Route::post('/teams', [LiteGameController::class, 'createTeam'])->name('teams.create');
+            Route::post('/teams/join', [LiteGameController::class, 'joinTeam'])->name('teams.join');
+            Route::post('/games/{game_id}/start', [LiteGameController::class, 'start'])->name('sessions.start');
+            Route::get('/sessions/{session_id}', [LiteGameController::class, 'state'])->name('sessions.state');
+            Route::post('/sessions/{session_id}/hint', [LiteGameController::class, 'hint'])->name('sessions.hint');
+            Route::post('/sessions/{session_id}/submit', [LiteGameController::class, 'submit'])->name('sessions.submit');
+            Route::middleware('throttle:admin-sensitive')->prefix('admin')->group(function (): void {
+                Route::get('/games', [LiteGameController::class, 'adminGames'])->name('admin.games.index');
+                Route::post('/games', [LiteGameController::class, 'adminSave'])->name('admin.games.create');
+                Route::patch('/games/{game_id}', [LiteGameController::class, 'adminSave'])->name('admin.games.update');
+                Route::post('/games/{game_id}/missions', [LiteGameController::class, 'adminMission'])->name('admin.missions.create');
+                Route::patch('/games/{game_id}/missions/{mission_id}', [LiteGameController::class, 'adminMission'])->name('admin.missions.update');
+            });
+        });
         Route::patch('/me', [IdentityController::class, 'update'])->name('identity.update');
         Route::get('/devices', [IdentityController::class, 'devices'])->name('identity.devices');
         Route::delete('/devices/{device_id}', [IdentityController::class, 'revoke'])->name('identity.revoke');

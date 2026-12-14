@@ -81,6 +81,11 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.help_outline),
             ),
             IconButton(
+              tooltip: 'بازی سریع',
+              onPressed: () => Navigator.of(context).pushNamed(NexoRoutes.lite),
+              icon: const Icon(Icons.flash_on_outlined),
+            ),
+            IconButton(
               tooltip: 'اعلان‌ها',
               onPressed: () => Navigator.of(context).pushNamed(NexoRoutes.notifications),
               icon: const Icon(Icons.notifications_none),

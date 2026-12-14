@@ -9,4 +9,5 @@ abstract final class NexoRoutes {
 
   static const teams = '/teams';
   static const lobby = '/lobby';
+  static const lite = '/lite';
 }

@@ -14,6 +14,7 @@ import '../features/home/information_pages.dart';
 import '../features/profile/profile_page.dart';
 import '../features/teams/lobby_page.dart';
 import '../features/teams/team_page.dart';
+import '../features/lite/lite_page.dart';
 import 'nexo_routes.dart';
 import 'nexo_theme.dart';
 
@@ -111,6 +112,8 @@ class _NexoAppState extends State<NexoApp> {
           builder: (_) => TeamPage(auth: auth), settings: settings),
       NexoRoutes.lobby => MaterialPageRoute<void>(
           builder: (_) => LobbyPage(auth: auth), settings: settings),
+      NexoRoutes.lite => MaterialPageRoute<void>(
+          builder: (_) => LitePage(auth: auth), settings: settings),
       _ => MaterialPageRoute<void>(
           builder: (_) =>
               auth.authenticated ? HomePage(auth: auth) : LoginPage(auth: auth),
